@@ -1015,6 +1015,14 @@ async def test_card_is_served_and_finds_each_devices_entities(ha: HomeAssistant,
     assert layout["parts"]["heater_scene_5_temperature"] == _entity(ha, heater, "number", "heater_scene_5_temperature")
     assert card.device_entities(ha, "not-a-device") is None
 
+    proxy.advertise(STIRRER, "DYMIXR-test", ScriptedResponder())
+    stirrer = await _add_device(ha, STIRRER, stirrer_channel_count=2)
+    stir_switch = _entity(ha, stirrer, "switch", "stir_channel_2")
+    layout = card.device_entities(ha, registry.async_get(stir_switch).device_id)
+    assert layout["kind"] == "stirrer"
+    assert [channel["entities"]["switch"] for channel in layout["channels"]][1] == stir_switch
+    assert layout["channels"][0]["entities"]["speed"] == _entity(ha, stirrer, "number", "stir_channel_1_speed")
+
     url = f"http://127.0.0.1:{ha.http.server_port}/{DOMAIN}_static/chihiros-card.js"
     async with async_get_clientsession(ha).get(url) as response:
         assert response.status == 200

@@ -21,7 +21,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
 from .const import DOMAIN
-from .models import Co2ChihirosData, DosingChihirosData, HeaterChihirosData
+from .models import Co2ChihirosData, DosingChihirosData, HeaterChihirosData, StirrerChihirosData
 
 CARD_URL = f"/{DOMAIN}_static"
 CARD_FILE = "chihiros-card.js"
@@ -81,6 +81,8 @@ def _kind(data: Any, lights: list[str]) -> str:
         return "heater"
     if isinstance(data, Co2ChihirosData):
         return "co2"
+    if isinstance(data, StirrerChihirosData):
+        return "stirrer"
     return "light" if lights else "other"
 
 
@@ -88,7 +90,7 @@ def device_entities(hass: HomeAssistant, device_id: str) -> dict[str, Any] | Non
     """Return a Chihiros device's kind, name and entities; ``None`` for no Chihiros device.
 
     ``parts`` maps each entity's unique ID, without the device address, to its entity ID.
-    A dosing pump also gets ``channels``: per channel, the entity ID of each named part.
+    A dosing pump and a magnetic stirrer also get ``channels``: per channel, the entity ID of each named part.
     """
     found = _device_data(hass, device_id)
     if found is None:
@@ -113,6 +115,18 @@ def device_entities(hass: HomeAssistant, device_id: str) -> dict[str, Any] | Non
                 },
             }
             for pump_number in range(1, data.containers.pump_count + 1)
+        ]
+    if result["kind"] == "stirrer":
+        result["channels"] = [
+            {
+                "channel": number,
+                "entities": {
+                    "switch": parts.get(f"stir_channel_{number}"),
+                    "speed": parts.get(f"stir_channel_{number}_speed"),
+                    "pre_run": parts.get(f"stir_channel_{number}_pre_run"),
+                },
+            }
+            for number in range(1, len(data.stirrer_states) + 1)
         ]
     return result
 

@@ -96,6 +96,17 @@ const TEXT = {
     co2Now: (on) => (on ? "CO2 most: be" : "CO2 most: ki"),
     co2Next: (on, at) => (on ? `kikapcsol ${at}-kor` : `bekapcsol ${at}-kor`),
     periods: (list) => list || "Nincs időszak",
+    remaining: "Tartályban most (mL)",
+    currentPower: "Jelenlegi teljesítmény",
+    lamp: "Lámpa",
+    lampOn: "Bekapcsolva",
+    lampOff: "Kikapcsolva",
+    colors: { R: "Piros", G: "Zöld", B: "Kék", W: "Fehér" },
+    fan: "Ventilátor",
+    channel: (n) => `${n}. csatorna`,
+    speed: "Sebesség",
+    preRun: "Előfutás (mp)",
+    stirChannels: (n) => `${n} keverőcsatorna`,
   },
   en: {
     channels: (n) => `${n} channels`,
@@ -175,6 +186,17 @@ const TEXT = {
     co2Now: (on) => (on ? "CO2 now: on" : "CO2 now: off"),
     co2Next: (on, at) => (on ? `turns off at ${at}` : `turns on at ${at}`),
     periods: (list) => list || "No periods",
+    remaining: "In the container now (mL)",
+    currentPower: "Current power",
+    lamp: "Lamp",
+    lampOn: "On",
+    lampOff: "Off",
+    colors: { R: "Red", G: "Green", B: "Blue", W: "White" },
+    fan: "Fan",
+    channel: (n) => `Channel ${n}`,
+    speed: "Speed",
+    preRun: "Pre-run (s)",
+    stirChannels: (n) => `${n} stirring channels`,
   },
 };
 
@@ -281,7 +303,7 @@ class ChihirosCard extends HTMLElement {
     if (!this._hass || !this._config) return;
     if (!this.shadowRoot) this.attachShadow({ mode: "open" });
     // Don't redraw under the cursor while a setting is being typed.
-    if (!force && this.shadowRoot.activeElement?.tagName === "INPUT") return;
+    if (!force && (this._dragging || this.shadowRoot.activeElement?.tagName === "INPUT")) return;
     const t = this._t;
     let body;
     if (!this._config.device) body = `<p class="note">${esc(t.noDevice)}</p>`;
@@ -299,6 +321,7 @@ class ChihirosCard extends HTMLElement {
       heater: [this._heater, this._heaterSettings],
       light: [this._light, this._lightSettings],
       co2: [this._co2, this._co2Settings],
+      stirrer: [this._stirrer, this._stirrerSettings],
     }[kind];
     if (!views) return `<p class="note">${esc(this._t.unsupported)}</p>`;
     return (this._view ? views[1] : views[0]).call(this);
@@ -419,6 +442,7 @@ class ChihirosCard extends HTMLElement {
           <button class="icon" data-act="step" data-entity="${esc(targetId || "")}" data-dir="1" aria-label="${esc(t.raise)}">${icon("plus")}</button>
         </div>
       </div>
+      ${this._powerMeter(power)}
       ${alarm && alarm !== "ok" ? `<p class="warn">${esc(t.alarm(this._label(this._p("heater_alarms"), alarm)))}</p>` : ""}
       ${this._switch(t.schedule, this._p("heater_schedule"), plan)}
       ${scheduleOn && scenes.length ? this._timeline(
@@ -426,6 +450,18 @@ class ChihirosCard extends HTMLElement {
         "#ea580c"
       ) : ""}
       <div class="actions"><button data-act="open">${icon("tune")} ${esc(t.settingsOf)}</button></div>`;
+  }
+
+  _powerMeter(power) {
+    const t = this._t;
+    const max = num(this._value(this._p("heater_power_watts"))) ?? num(this._value(this._p("heater_power")));
+    const share = max ? Math.max(0, Math.min(1, (power ?? 0) / max)) : 0;
+    return `
+      <div class="meter">
+        <div class="meterhead"><span>${esc(t.currentPower)}</span>
+          <strong>${fmt(power, 0)} W${max ? ` / ${fmt(max, 0)} W` : ""}</strong></div>
+        <div class="track"><i style="width:${(share * 100).toFixed(1)}%"></i></div>
+      </div>`;
   }
 
   _heaterSettings() {
@@ -462,18 +498,8 @@ class ChihirosCard extends HTMLElement {
     const scheduleId = this._p("led_schedule");
     const scheduleOn = this._state(scheduleId)?.state === "on";
     const plan = on && off ? t.lightPlan(on, off, fmt(level, 0)) : this._value(this._p("schedule_points")) || "";
-    const rows = lights
-      .map((id) => {
-        const stateObj = this._state(id);
-        const pct = stateObj?.state === "on" ? Math.round(((stateObj.attributes.brightness ?? 255) / 255) * 100) : 0;
-        const name = stateObj?.attributes?.friendly_name?.replace(this._layout.name, "").trim() || id;
-        return `
-          <div class="lightrow">
-            <div class="grow"><strong>${esc(name)}</strong><span>${pct}%</span></div>
-            <input type="range" min="0" max="100" value="${pct}" data-light="${esc(id)}" aria-label="${esc(t.brightness(name))}">
-          </div>`;
-      })
-      .join("");
+    const anyOn = lights.some((id) => this._state(id)?.state === "on");
+    const rows = this._lampPower(lights, anyOn) + lights.map((id) => this._lightSliders(id, anyOn)).join("");
     let timeline = "";
     if (scheduleOn && on && off) {
       const a = minutes(on);
@@ -497,6 +523,7 @@ class ChihirosCard extends HTMLElement {
     return `
       ${this._head(extras.join(" · ") || plan, lights.some((id) => this._available(id)))}
       ${rows}
+      ${this._fanRow()}
       ${this._switch(t.schedule, scheduleId, plan)}
       ${timeline}
       <div class="actions">
@@ -504,6 +531,90 @@ class ChihirosCard extends HTMLElement {
           data-entity="${esc(feedingId)}" aria-pressed="${this._state(feedingId)?.state === "on"}">${esc(t.feeding(fmt(this._value(this._p("light_feeding_minutes")), 0)))}</button>` : ""}
         <button data-act="open">${icon("tune")} ${esc(t.settingsOf)}</button>
       </div>`;
+  }
+
+  _lampPower(lights, anyOn) {
+    const t = this._t;
+    if (!lights.length) return "";
+    return `
+      <div class="switchrow">
+        <div class="grow"><strong>${esc(t.lamp)}</strong><span>${esc(anyOn ? t.lampOn : t.lampOff)}</span></div>
+        <button class="switch ${anyOn ? "on" : ""}" role="switch" aria-checked="${anyOn}" aria-label="${esc(t.lamp)}"
+          data-act="lamp-power" data-on="${anyOn}"><i></i></button>
+      </div>`;
+  }
+
+  // One slider per colour channel: a white-only lamp's light entities, or the channels of an RGB(W) light.
+  _lightSliders(id, enabled) {
+    const t = this._t;
+    const stateObj = this._state(id);
+    if (!stateObj) return "";
+    const on = stateObj.state === "on";
+    const modes = stateObj.attributes.supported_color_modes || [];
+    const pending = this._pendingLight?.[id];
+    const slider = (label, pct, index) => `
+      <div class="lightrow">
+        <div class="grow"><strong>${esc(label)}</strong><span data-pct="${esc(id)}:${index}">${pct}%</span></div>
+        <input type="range" min="0" max="100" value="${pct}" data-light="${esc(id)}" data-index="${index}"
+          ${enabled ? "" : "disabled"} aria-label="${esc(t.brightness(label))}">
+      </div>`;
+    if (modes.includes("rgb") || modes.includes("rgbw")) {
+      const white = modes.includes("rgbw");
+      const comps = (white ? stateObj.attributes.rgbw_color : stateObj.attributes.rgb_color) || [255, 255, 255, 255];
+      const bright = (stateObj.attributes.brightness ?? 255) / 255;
+      const pcts = pending || comps.slice(0, white ? 4 : 3).map((c) => (on ? Math.round((c / 255) * bright * 100) : 0));
+      return (white ? ["R", "G", "B", "W"] : ["R", "G", "B"]).map((c, i) => slider(t.colors[c], pcts[i], i)).join("");
+    }
+    const pct = pending ? pending[0] : on ? Math.round(((stateObj.attributes.brightness ?? 255) / 255) * 100) : 0;
+    const name = stateObj.attributes.friendly_name?.replace(this._layout.name, "").trim() || id;
+    return slider(name, pct, 0);
+  }
+
+  _fanRow() {
+    const t = this._t;
+    const id = this._p("fan");
+    if (!id) return "";
+    const stateObj = this._state(id);
+    const bits = [
+      stateObj?.attributes?.preset_mode === "Auto" ? "Auto" : `${stateObj?.attributes?.percentage ?? 0}%`,
+      this._value(this._p("fan_rpm")) !== null ? `${fmt(this._value(this._p("fan_rpm")), 0)} rpm` : "",
+      this._value(this._p("fan_temperature_celsius")) !== null ? `${fmt(this._value(this._p("fan_temperature_celsius")))} °C` : "",
+    ].filter(Boolean);
+    return this._switch(t.fan, id, bits.join(" · "));
+  }
+
+  // Magnetic stirrer --------------------------------------------------------
+
+  _stirrer() {
+    const t = this._t;
+    const channels = this._layout.channels || [];
+    const rows = channels
+      .map((ch) => {
+        const e = ch.entities;
+        const speedObj = this._state(e.speed);
+        const speed = this._pending?.[e.speed] ?? num(this._value(e.speed));
+        return `
+          ${this._switch(t.channel(ch.channel), e.switch, speed === null ? "" : `${t.speed}: ${fmt(speed, 0)}`)}
+          ${speedObj ? `<div class="lightrow"><div class="grow"><span>${esc(t.speed)}</span></div>
+            <input type="range" min="${speedObj.attributes.min ?? 1}" max="${speedObj.attributes.max ?? 100}"
+              step="${speedObj.attributes.step ?? 1}" value="${speed ?? 0}" data-number="${esc(e.speed)}"
+              aria-label="${esc(`${t.channel(ch.channel)} ${t.speed}`)}"></div>` : ""}`;
+      })
+      .join("");
+    return `
+      ${this._head(t.stirChannels(channels.length), channels.some((ch) => this._available(ch.entities.switch)))}
+      ${rows}
+      <div class="actions"><button data-act="open">${icon("tune")} ${esc(t.settingsOf)}</button></div>`;
+  }
+
+  _stirrerSettings() {
+    const t = this._t;
+    const rows = (this._layout.channels || [])
+      .map((ch) => `<div class="grid2"><b class="rowlabel">${esc(t.channel(ch.channel))}</b>
+        ${this._field(t.speed, ch.entities.speed, "number")}
+        ${ch.entities.pre_run ? this._field(t.preRun, ch.entities.pre_run, "number", 'min="0"') : "<span></span>"}</div>`)
+      .join("");
+    return `${this._settingsHead(this._config.title || this._layout.name)}${rows}`;
   }
 
   _lightSettings() {
@@ -723,7 +834,8 @@ class ChihirosCard extends HTMLElement {
       <fieldset><legend>${esc(t.type)}</legend><div class="seg">${options(typeObj, "schedule_type")}</div></fieldset>
       <fieldset><legend>${esc(t.days)}</legend><div class="chips">${options(daysObj, "days")}</div></fieldset>
       ${typeFields}${loading}
-      <div class="grid2">${field(t.containerSize, "container_size", "number", 'min="0"')}${field(t.manualDose, "dose_volume", "number", 'step="0.1"')}</div>`;
+      <div class="grid2">${field(t.containerSize, "container_size", "number", 'min="0"')}${field(t.remaining, "container_remaining", "number", 'min="0" step="0.1"')}
+        ${field(t.manualDose, "dose_volume", "number", 'step="0.1"')}</div>`;
   }
 
   _bind() {
@@ -733,7 +845,17 @@ class ChihirosCard extends HTMLElement {
       // A phone's time picker reports every wheel turn as a change; send the time once it closes.
       input.addEventListener(input.type === "time" ? "blur" : "change", () => this._set(input))
     );
-    root.querySelectorAll("input[data-light]").forEach((input) => input.addEventListener("change", () => this._brightness(input)));
+    root.querySelectorAll("input[type=range]").forEach((input) => {
+      const hold = () => (this._dragging = true);
+      const release = () => {
+        this._dragging = false;
+        this._slide(input);
+      };
+      input.addEventListener("pointerdown", hold);
+      input.addEventListener("touchstart", hold, { passive: true });
+      input.addEventListener("input", () => this._slide(input, true));
+      input.addEventListener("change", release);
+    });
   }
 
   _act(button) {
@@ -758,6 +880,11 @@ class ChihirosCard extends HTMLElement {
       case "toggle-entity": {
         const id = button.dataset.entity;
         this._call(id.split(".")[0], this._state(id)?.state === "on" ? "turn_off" : "turn_on", id);
+        break;
+      }
+      case "lamp-power": {
+        const service = button.dataset.on === "true" ? "turn_off" : "turn_on";
+        for (const id of this._layout.lights) this._call("light", service, id);
         break;
       }
       case "step": {
@@ -785,17 +912,43 @@ class ChihirosCard extends HTMLElement {
   }
 
   async _sendPending() {
+    if (this._dragging) {
+      this._stepTimer = setTimeout(() => this._sendPending(), STEP_DELAY);
+      return;
+    }
     const pending = this._pending || {};
-    for (const [id, value] of Object.entries(pending)) await this._call("number", "set_value", id, { value });
+    const lights = this._pendingLight || {};
     this._pending = undefined;
+    this._pendingLight = undefined;
+    for (const [id, value] of Object.entries(pending)) await this._call("number", "set_value", id, { value });
+    for (const [id, pcts] of Object.entries(lights)) await this._sendLight(id, pcts);
     this._render(true);
   }
 
-  _brightness(input) {
-    const pct = Number(input.value);
-    if (pct > 0) this._call("light", "turn_on", input.dataset.light, { brightness_pct: pct });
-    else this._call("light", "turn_off", input.dataset.light);
-    input.blur();
+  // Sliders collect their moves and send the last value once they rest, not one write per step.
+  _slide(input, moving = false) {
+    const value = Number(input.value);
+    if (input.dataset.number) {
+      this._pending = { ...this._pending, [input.dataset.number]: value };
+    } else {
+      const id = input.dataset.light;
+      const current = this._pendingLight?.[id] || [...this.shadowRoot.querySelectorAll(`input[data-light="${CSS.escape(id)}"]`)].map((el) => Number(el.value));
+      current[Number(input.dataset.index)] = value;
+      this._pendingLight = { ...this._pendingLight, [id]: current };
+      const label = this.shadowRoot.querySelector(`[data-pct="${CSS.escape(`${id}:${input.dataset.index}`)}"]`);
+      if (label) label.textContent = `${value}%`;
+    }
+    clearTimeout(this._stepTimer);
+    this._stepTimer = setTimeout(() => this._sendPending(), moving ? STEP_DELAY + 400 : STEP_DELAY);
+  }
+
+  _sendLight(id, pcts) {
+    const stateObj = this._state(id);
+    const modes = stateObj?.attributes?.supported_color_modes || [];
+    if (pcts.every((p) => p === 0)) return this._call("light", "turn_off", id);
+    if (modes.includes("rgbw")) return this._call("light", "turn_on", id, { rgbw_color: pcts.map((p) => Math.round(p * 2.55)), brightness: 255 });
+    if (modes.includes("rgb")) return this._call("light", "turn_on", id, { rgb_color: pcts.map((p) => Math.round(p * 2.55)), brightness: 255 });
+    return this._call("light", "turn_on", id, { brightness_pct: pcts[0] });
   }
 
   _set(input) {
@@ -896,7 +1049,12 @@ const STYLE = `
   .timeline .now { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--primary-text-color); }
   .timeline .hours { display: flex; justify-content: space-between; font-size: 11px; margin-top: 4px;
     color: var(--secondary-text-color); }
-  .grid3 .rowlabel { grid-column: 1 / -1; font-size: 13px; margin-top: 4px; }
+  .grid3 .rowlabel, .grid2 .rowlabel { grid-column: 1 / -1; font-size: 13px; margin-top: 4px; }
+  .lightrow input[type="range"]:disabled { opacity: .35; }
+  .meter .meterhead { display: flex; justify-content: space-between; font-size: 13px; color: var(--secondary-text-color); }
+  .meter .meterhead strong { color: var(--primary-text-color); }
+  .meter .track { height: 8px; border-radius: 4px; margin-top: 6px; background: var(--secondary-background-color); overflow: hidden; }
+  .meter .track i { display: block; height: 100%; background: #ea580c; border-radius: 4px; }
 `;
 
 if (!customElements.get("chihiros-card")) {
