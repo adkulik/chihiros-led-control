@@ -304,6 +304,20 @@ app's limits are checked before anything is written: at least 0.2 mL a dose, at
 most 24 doses a day, windows of at least 30 minutes. The former per-channel
 mode selects are removed from the registry on upgrade.
 
+Only the settings of the chosen type are enabled; the integration disables the
+others, so the device page lists just the ones in use (a setting you disable
+yourself stays disabled). After a type change, Home Assistant reloads the device
+about 30 seconds later to add the newly enabled settings. The setting names
+carry a letter (`a) schedule type`, `b) days`, `c) daily dose`, `d) …`,
+`e) container size`) so the device page lists them in that order.
+
+Home Assistant counts the doses of its schedules as they fall due (and doses
+missed while it was stopped, up to two days back), together with its manual
+doses. **Dosed today** and **dosed in total** show this count while the pump
+reports no counters (attribute `source`: `home_assistant` or `pump`); the
+container level counts down from it for such pumps, and **container lasts**
+divides the remaining volume by the schedule's average daily volume.
+
 #### Scheduling a legacy dosing pump
 
 `chihiros.set_channel_active` disables a legacy schedule by clearing its time

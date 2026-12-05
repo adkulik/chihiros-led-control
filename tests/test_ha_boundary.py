@@ -123,6 +123,15 @@ def _entity(hass: HomeAssistant, entry: ConfigEntry, domain: str, suffix: str) -
     return entity_id
 
 
+async def _choose_type(hass: HomeAssistant, entry: ConfigEntry, schedule_type: str, option: str) -> None:
+    """Choose a pump schedule type, then reload as Home Assistant does to add the newly enabled settings."""
+    try:
+        await _call(hass, "select", "select_option", entity_id=schedule_type, option=option)
+    finally:
+        assert await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+
+
 async def _call(hass: HomeAssistant, domain: str, service: str, **data: object) -> None:
     await hass.services.async_call(domain, service, data, blocking=True)
     await hass.async_block_till_done()
@@ -1096,7 +1105,9 @@ async def test_pump_channel_liquid_name_and_daily_schedule(ha: HomeAssistant, pr
     days = _entity(ha, entry, "select", "dosing_pump_1_schedule_days")
     dose_time = _entity(ha, entry, "time", "dosing_pump_1_dose_time")
     daily = _entity(ha, entry, "number", "dosing_pump_1_daily_dose")
-    programming = ha.data[DOMAIN][entry.entry_id].dosing_programming
+
+    def channels() -> dict:
+        return ha.data[DOMAIN][entry.entry_id].dosing_programming.channels  # current after reloads
 
     await _call(ha, "text", "set_value", entity_id=liquid, value="P. Carbo")
     assert ha.states.is_state(liquid, "P. Carbo")
@@ -1104,25 +1115,25 @@ async def test_pump_channel_liquid_name_and_daily_schedule(ha: HomeAssistant, pr
     assert ha.states.get(remaining).attributes["friendly_name"].endswith("Pump 1 container remaining")
     assert ha.states.is_state(schedule, "off")
 
-    # Only the settings of the chosen type are shown; the others are hidden by the integration.
+    # Only the settings of the chosen type are enabled; Home Assistant reloads the device to add new ones.
     registry = er.async_get(ha)
     timer_time = _entity(ha, entry, "time", "dosing_pump_1_timer_1_time")
-    assert registry.async_get(dose_time).hidden_by is None
-    assert registry.async_get(timer_time).hidden_by is er.RegistryEntryHider.INTEGRATION
-    await _call(ha, "select", "select_option", entity_id=schedule_type, option="timer")
-    assert registry.async_get(dose_time).hidden_by is er.RegistryEntryHider.INTEGRATION
-    assert registry.async_get(timer_time).hidden_by is None
-    await _call(ha, "select", "select_option", entity_id=schedule_type, option="single")
-    assert registry.async_get(dose_time).hidden_by is None
+    assert registry.async_get(dose_time).disabled_by is None
+    assert registry.async_get(timer_time).disabled_by is er.RegistryEntryDisabler.INTEGRATION
+    await _choose_type(ha, entry, schedule_type, "timer")
+    assert registry.async_get(dose_time).disabled_by is er.RegistryEntryDisabler.INTEGRATION
+    assert ha.states.get(timer_time) is not None
+    await _choose_type(ha, entry, schedule_type, "single")
+    assert ha.states.get(dose_time) is not None
 
     # Drafts touch nothing; enabling the schedule programs one dose a day.
     await _call(ha, "time", "set_value", entity_id=dose_time, time="08:30:00")
     await _call(ha, "number", "set_value", entity_id=daily, value=2.5)
-    assert 0 not in programming.channels
+    assert 0 not in channels()
     writes_before = len(ble.writes)
     await _call(ha, "switch", "turn_on", entity_id=schedule)
     assert len(ble.writes) > writes_before
-    record = programming.channels[0]
+    record = channels()[0]
     assert (record["active"], record["mode"], record["dose_per_day_ml"]) == (True, "single", 2.5)
     assert (record["points"][0]["start_hour"], record["points"][0]["start_minute"]) == (8, 30)
     assert ha.states.is_state(schedule, "on")
@@ -1131,48 +1142,43 @@ async def test_pump_channel_liquid_name_and_daily_schedule(ha: HomeAssistant, pr
 
     # While active, a change is written at once; off deactivates the channel.
     await _call(ha, "number", "set_value", entity_id=daily, value=3)
-    assert programming.channels[0]["dose_per_day_ml"] == 3.0
+    assert channels()[0]["dose_per_day_ml"] == 3.0
     assert ha.states.is_state(daily, "3.0")
     await _call(ha, "switch", "turn_off", entity_id=schedule)
-    assert programming.channels[0]["active"] is False
+    assert channels()[0]["active"] is False
     assert ha.states.is_state(schedule, "off")
     await _call(ha, "switch", "turn_on", entity_id=schedule)
 
-    # The other schedule types, while on: each change is written at once.
-    hourly = _entity(ha, entry, "number", "dosing_pump_1_hourly_minute")
-    await _call(ha, "number", "set_value", entity_id=hourly, value=15)
+    # The other schedule types, while on: each change is written at once; invalid settings are refused.
     with pytest.raises(HomeAssistantError, match="at least 4.8 mL a day"):
-        await _call(ha, "select", "select_option", entity_id=schedule_type, option="auto")
+        await _choose_type(ha, entry, schedule_type, "auto")
     await _call(ha, "number", "set_value", entity_id=daily, value=12)
-    record = programming.channels[0]
+    await _call(
+        ha, "number", "set_value", entity_id=_entity(ha, entry, "number", "dosing_pump_1_hourly_minute"), value=15
+    )
+    record = channels()[0]
     assert (record["mode"], record["points"][0]["start_minute"], record["points"][0]["volume_ml"]) == ("auto", 15, 0.5)
 
-    for slot, (at, ml) in enumerate((("08:00:00", 1.5), ("20:00:00", 2))):
-        await _call(
-            ha,
-            "time",
-            "set_value",
-            entity_id=_entity(ha, entry, "time", f"dosing_pump_1_timer_{slot + 1}_time"),
-            time=at,
-        )
-        await _call(
-            ha,
-            "number",
-            "set_value",
-            entity_id=_entity(ha, entry, "number", f"dosing_pump_1_timer_{slot + 1}_ml"),
-            value=ml,
-        )
-    await _call(ha, "select", "select_option", entity_id=schedule_type, option="timer")
-    record = programming.channels[0]
+    with pytest.raises(HomeAssistantError, match="at least one dose time"):
+        await _choose_type(ha, entry, schedule_type, "timer")
+    # Slot 1 keeps its 08:00 default; slot 2 moves to 20:00 before getting a volume.
+    await _call(
+        ha, "number", "set_value", entity_id=_entity(ha, entry, "number", "dosing_pump_1_timer_1_ml"), value=1.5
+    )
+    await _call(
+        ha, "time", "set_value", entity_id=_entity(ha, entry, "time", "dosing_pump_1_timer_2_time"), time="20:00:00"
+    )
+    await _call(ha, "number", "set_value", entity_id=_entity(ha, entry, "number", "dosing_pump_1_timer_2_ml"), value=2)
+    record = channels()[0]
     assert record["mode"] == "timer"
     assert [(point["start_hour"], point["volume_ml"]) for point in record["points"]] == [(8, 1.5), (20, 2.0)]
     assert record["dose_per_day_ml"] == 3.5
 
+    with pytest.raises(HomeAssistantError, match="at least one window"):
+        await _choose_type(ha, entry, schedule_type, "free")
     count = _entity(ha, entry, "number", "dosing_pump_1_window_1_count")
     await _call(ha, "number", "set_value", entity_id=count, value=6)
-    await _call(ha, "select", "select_option", entity_id=schedule_type, option="free")
-    assert programming.channels[0]["mode"] == "free"
+    assert channels()[0]["mode"] == "free"
     await _call(ha, "select", "select_option", entity_id=days, option="weekend")
-    assert programming.channels[0]["mode"] == "free"
-
-    assert ha.states.is_state(dose_time, "08:30:00")
+    assert channels()[0]["mode"] == "free"
+    assert ha.data[DOMAIN][entry.entry_id].containers.channel(0).dose_time == "08:30"

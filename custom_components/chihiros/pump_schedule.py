@@ -39,6 +39,7 @@ from .container import (
     ChihirosContainerEntity,
     PumpScheduleConfig,
 )
+from .entity import chihiros_unique_id
 from .vendor.chihiros_led_control.protocol.dosing import MANUAL_DOSE_VOLUME_MAX_ML
 
 # The app's limits (``dosing_warning_*``): at least 0.2 mL per dose, at most 24 doses a day,
@@ -145,33 +146,8 @@ def schedule_service_data(config: PumpScheduleConfig, dose_time: str, daily_ml: 
 
 class _PumpScheduleEntity(ChihirosContainerEntity):
     _attr_entity_category = EntityCategory.CONFIG
-    # Schedule types this setting belongs to; it is hidden while another type is chosen.
+    # Schedule types this setting belongs to; it is disabled while another type is chosen.
     _types: tuple[str, ...] | None = None
-
-    async def async_added_to_hass(self) -> None:
-        """Show or hide the setting for the chosen type."""
-        await super().async_added_to_hass()
-        self._async_apply_visibility()
-
-    @callback
-    def _handle_coordinator_update(self) -> None:
-        self._async_apply_visibility()
-        super()._handle_coordinator_update()
-
-    @callback
-    def _async_apply_visibility(self) -> None:
-        """Hide settings of the other schedule types; a setting the user hid stays hidden."""
-        entry = self.registry_entry
-        if self._types is None or entry is None:
-            return
-        hide = self._config.type not in self._types
-        if hide and entry.hidden_by is None:
-            hidden_by: er.RegistryEntryHider | None = er.RegistryEntryHider.INTEGRATION
-        elif not hide and entry.hidden_by is er.RegistryEntryHider.INTEGRATION:
-            hidden_by = None
-        else:
-            return
-        er.async_get(self.hass).async_update_entity(self.entity_id, hidden_by=hidden_by)
 
     @property
     def _config(self) -> PumpScheduleConfig:
@@ -231,6 +207,21 @@ class ChihirosPumpScheduleSwitch(_PumpScheduleEntity, SwitchEntity):
         await self._async_write(active=False)
 
 
+@callback
+def _async_enable(registry: er.EntityRegistry, entity_id: str, enabled: bool) -> None:
+    """Enable or disable a setting for the chosen type, leaving a user's own choice alone."""
+    entry = registry.async_get(entity_id)
+    changes: dict[str, Any] = {}
+    if entry.hidden_by is er.RegistryEntryHider.INTEGRATION:
+        changes["hidden_by"] = None  # earlier versions hid these settings
+    if not enabled and entry.disabled_by is None:
+        changes["disabled_by"] = er.RegistryEntryDisabler.INTEGRATION
+    elif enabled and entry.disabled_by is er.RegistryEntryDisabler.INTEGRATION:
+        changes["disabled_by"] = None
+    if changes:
+        registry.async_update_entity(entity_id, **changes)
+
+
 class _PumpSelect(_PumpScheduleEntity, SelectEntity):
     _field = ""
 
@@ -246,7 +237,44 @@ class _PumpSelect(_PumpScheduleEntity, SelectEntity):
 
 
 class ChihirosPumpScheduleType(_PumpSelect):
-    """Schedule type of the channel."""
+    """Schedule type of the channel; it enables only the settings of the chosen type.
+
+    The settings of the other types are disabled by the integration, so the device page
+    lists just the ones in use. Home Assistant reloads the device shortly after a type
+    change to add the newly enabled settings. A setting the user disabled stays disabled.
+    """
+
+    async def async_select_option(self, option: str) -> None:
+        """Choose the type; its settings are enabled even when they still need values."""
+        try:
+            await super().async_select_option(option)
+        finally:
+            self._async_apply_type()
+
+    async def async_added_to_hass(self) -> None:
+        """Enable the settings of the chosen type."""
+        await super().async_added_to_hass()
+        self._async_apply_type()
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        self._async_apply_type()
+        super()._handle_coordinator_update()
+
+    @callback
+    def _async_apply_type(self) -> None:
+        registry = er.async_get(self.hass)
+        for platform, classes in _ENTITIES.items():
+            for entity_class in classes:
+                if entity_class._types is None:  # noqa: SLF001 - class setting of this module
+                    continue
+                unique_id = chihiros_unique_id(
+                    self._data.coordinator.address,
+                    f"dosing_pump_{self._pump_idx + 1}_{entity_class._key}",  # noqa: SLF001
+                )
+                entity_id = registry.async_get_entity_id(platform, DOMAIN, unique_id)
+                if entity_id is not None:
+                    _async_enable(registry, entity_id, self._config.type in entity_class._types)  # noqa: SLF001
 
     _attr_icon = "mdi:format-list-bulleted-type"
     _attr_options = list(PUMP_SCHEDULE_TYPES)
