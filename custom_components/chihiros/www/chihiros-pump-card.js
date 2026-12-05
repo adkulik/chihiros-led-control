@@ -434,7 +434,8 @@ const STYLE = `
   .actions { display: flex; gap: 8px; }
   .actions button, .icon { min-height: 44px; border: 1px solid var(--divider-color); border-radius: 10px;
     background: var(--card-background-color); font-size: 13px; font-weight: 600; }
-  .actions button { flex: 1; padding: 0 8px; }
+  .actions button { flex: 1; padding: 0 6px; white-space: nowrap; font-size: 12.5px; }
+  .actions button:first-child { flex: 1.5; }
   .icon { flex: none; width: 44px; display: flex; align-items: center; justify-content: center; }
   .icon svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round;
     stroke-linejoin: round; }
