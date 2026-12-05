@@ -1,9 +1,9 @@
-"""The dosing pump card, served with the integration.
+"""The Chihiros card, served with the integration.
 
-The card (``www/chihiros-pump-card.js``) is registered on every dashboard when
+The card (``www/chihiros-card.js``) is registered on every dashboard when
 the integration loads, so it needs no separate install. It asks the
-``chihiros/pump_entities`` websocket command which entity plays which part on
-each channel of a pump, and uses the entities' own states and services.
+``chihiros/device_entities`` websocket command what kind of device it shows and
+which entity plays which part, and uses the entities' own states and services.
 """
 
 from __future__ import annotations
@@ -21,12 +21,12 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
 from .const import DOMAIN
-from .entity import chihiros_unique_id
+from .models import Co2ChihirosData, DosingChihirosData, HeaterChihirosData
 
 CARD_URL = f"/{DOMAIN}_static"
-CARD_FILE = "chihiros-pump-card.js"
+CARD_FILE = "chihiros-card.js"
 CARD_DIR = Path(__file__).parent / "www"
-WS_PUMP_ENTITIES = f"{DOMAIN}/pump_entities"
+WS_DEVICE_ENTITIES = f"{DOMAIN}/device_entities"
 
 # Part of a channel → (platform, unique ID suffix after ``dosing_pump_N_``).
 _CHANNEL_PARTS: dict[str, tuple[str, str]] = {
@@ -53,7 +53,7 @@ _CHANNEL_PARTS: dict[str, tuple[str, str]] = {
 
 async def async_register_card(hass: HomeAssistant) -> None:
     """Serve the card and load it on every dashboard; the file's hash keeps browsers from using an old copy."""
-    websocket_api.async_register_command(hass, ws_pump_entities)
+    websocket_api.async_register_command(hass, ws_device_entities)
     if hass.http is None:
         return
     content = await hass.async_add_executor_job((CARD_DIR / CARD_FILE).read_bytes)
@@ -63,37 +63,66 @@ async def async_register_card(hass: HomeAssistant) -> None:
         add_extra_js_url(hass, f"{CARD_URL}/{CARD_FILE}?v={version}")
 
 
-def pump_entities(hass: HomeAssistant, device_id: str) -> dict[str, Any] | None:
-    """Return a pump's name and, per channel, the entity ID of each part; ``None`` for no pump."""
+def _device_data(hass: HomeAssistant, device_id: str) -> tuple[dr.DeviceEntry, Any] | None:
     device = dr.async_get(hass).async_get(device_id)
     if device is None:
         return None
-    registry = er.async_get(hass)
     for entry_id in device.config_entries:
         data = hass.data.get(DOMAIN, {}).get(entry_id)
-        containers = getattr(data, "containers", None)
-        if containers is None:
-            continue
-        address = data.coordinator.address
-        channels = []
-        for pump_number in range(1, containers.pump_count + 1):
-            parts = {
-                part: registry.async_get_entity_id(
-                    platform, DOMAIN, chihiros_unique_id(address, f"dosing_pump_{pump_number}_{suffix}")
-                )
-                for part, (platform, suffix) in _CHANNEL_PARTS.items()
-            }
-            channels.append({"channel": pump_number, "entities": parts})
-        return {"name": device.name_by_user or device.name, "channels": channels}
+        if data is not None:
+            return device, data
     return None
 
 
-@websocket_api.websocket_command({vol.Required("type"): WS_PUMP_ENTITIES, vol.Required("device_id"): str})
+def _kind(data: Any, lights: list[str]) -> str:
+    if isinstance(data, DosingChihirosData):
+        return "pump"
+    if isinstance(data, HeaterChihirosData):
+        return "heater"
+    if isinstance(data, Co2ChihirosData):
+        return "co2"
+    return "light" if lights else "other"
+
+
+def device_entities(hass: HomeAssistant, device_id: str) -> dict[str, Any] | None:
+    """Return a Chihiros device's kind, name and entities; ``None`` for no Chihiros device.
+
+    ``parts`` maps each entity's unique ID, without the device address, to its entity ID.
+    A dosing pump also gets ``channels``: per channel, the entity ID of each named part.
+    """
+    found = _device_data(hass, device_id)
+    if found is None:
+        return None
+    device, data = found
+    prefix = f"{data.coordinator.address}_"
+    entries = er.async_entries_for_device(er.async_get(hass), device.id, include_disabled_entities=True)
+    parts = {
+        entry.unique_id.removeprefix(prefix): entry.entity_id
+        for entry in entries
+        if entry.platform == DOMAIN and entry.unique_id.startswith(prefix)
+    }
+    lights = sorted(entry.entity_id for entry in entries if entry.domain == "light" and entry.disabled_by is None)
+    result = {"kind": _kind(data, lights), "name": device.name_by_user or device.name, "parts": parts, "lights": lights}
+    if result["kind"] == "pump":
+        result["channels"] = [
+            {
+                "channel": pump_number,
+                "entities": {
+                    part: parts.get(f"dosing_pump_{pump_number}_{suffix}")
+                    for part, (_platform, suffix) in _CHANNEL_PARTS.items()
+                },
+            }
+            for pump_number in range(1, data.containers.pump_count + 1)
+        ]
+    return result
+
+
+@websocket_api.websocket_command({vol.Required("type"): WS_DEVICE_ENTITIES, vol.Required("device_id"): str})
 @callback
-def ws_pump_entities(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
-    """Answer which entities the card shows for a pump."""
-    result = pump_entities(hass, msg["device_id"])
+def ws_device_entities(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Answer what the card shows for a device."""
+    result = device_entities(hass, msg["device_id"])
     if result is None:
-        connection.send_error(msg["id"], "not_found", "No Chihiros dosing pump with this device ID")
+        connection.send_error(msg["id"], "not_found", "No Chihiros device with this ID")
         return
     connection.send_result(msg["id"], result)

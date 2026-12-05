@@ -318,26 +318,33 @@ reports no counters (attribute `source`: `home_assistant` or `pump`); the
 container level counts down from it for such pumps, and **container lasts**
 divides the remaining volume by the schedule's average daily volume.
 
-#### Dosing pump card
+#### Device card
 
 The integration brings its own dashboard card, loaded on every dashboard with
-no separate install. Add it from the card picker (**Chihiros dosing pump**) or
-in YAML:
+no separate install. Add it from the card picker (**Chihiros**) or in YAML:
 
 ```yaml
-type: custom:chihiros-pump-card
-device: <device id of the pump>
+type: custom:chihiros-card # custom:chihiros-pump-card works too
+device: <device id of a pump, lamp, heater or CO2 controller>
 title: Aquarium dosing # optional, default: the device name
-colors: ["#0d9488", "#7c3aed"] # optional, one per channel
+colors: ["#0d9488", "#7c3aed"] # optional, a pump's channel colors
 ```
 
-Per channel it shows the container level as a ring (orange below 20 %), the
-days it lasts, the liquid name and the running schedule, with the schedule
-switch, **dose now**, **refilled** and a settings view. The settings view shows
-the schedule type, the days and only the chosen type's fields, plus the liquid
-name, container size and manual dose. A type chosen in Home Assistant but not
-yet written to the pump is flagged. Texts are Hungarian or English, following
-the user's language.
+The card follows the device it shows; each view has a settings view behind
+its settings button, with only the settings that apply:
+
+- **Dosing pump**: per channel the container level as a ring (orange below
+  20 %), the days it lasts, the liquid name and the running schedule, with the
+  schedule switch, **dose now** and **refilled**. A type chosen in Home
+  Assistant but not yet written to the pump is flagged.
+- **Lamp**: a brightness slider per colour channel, the schedule switch and a
+  day timeline with the ramps, the feeding light, sun and acclimatization state.
+- **Heater**: water temperature, target with − / +, heating power, alarms, the
+  schedule switch and its periods on a day timeline.
+- **CO2 controller**: whether CO2 is on now and when it changes next, the
+  schedule switch and its periods on a day timeline.
+
+Texts are Hungarian or English, following the user's language.
 
 #### Scheduling a legacy dosing pump
 
