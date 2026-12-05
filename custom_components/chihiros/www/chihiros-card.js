@@ -14,6 +14,7 @@
 
 const COLORS = ["#0d9488", "#7c3aed", "#2563eb", "#db2777", "#ca8a04", "#ea580c", "#0891b2", "#65a30d"];
 const LOW = 0.2;
+const STEP_DELAY = 1200;
 const RING = 2 * Math.PI * 26;
 
 const TEXT = {
@@ -331,7 +332,13 @@ class ChihirosCard extends HTMLElement {
   _field(label, entityId, kind, extra = "") {
     const value = this._value(entityId);
     return `<label>${esc(label)}<input type="${kind}" data-entity="${esc(entityId || "")}"
-      value="${esc(kind === "time" ? hhmm(value) : value ?? "")}" ${value === null ? "disabled" : ""} ${extra}></label>`;
+      value="${esc(kind === "time" ? hhmm(value) : value ?? "")}" ${this._missing(entityId) ? "disabled" : ""} ${extra}></label>`;
+  }
+
+  // Not loaded (yet) or unreachable; an entity without a value can still be set.
+  _missing(entityId) {
+    const stateObj = this._state(entityId);
+    return !stateObj || stateObj.state === "unavailable";
   }
 
   _switch(label, entityId, sub = "") {
@@ -396,7 +403,7 @@ class ChihirosCard extends HTMLElement {
     const tempId = this._p("heater_current_temperature_celsius") || this._p("heater_current_temperature_fahrenheit");
     const unit = this._state(tempId)?.attributes?.unit_of_measurement || "°C";
     const targetId = this._p("heater_temperature");
-    const target = this._value(targetId);
+    const target = this._pending?.[targetId] ?? this._value(targetId);
     const power = num(this._value(this._p("heater_measured_power_watts")));
     const alarm = this._value(this._p("heater_alarms"));
     const scheduleOn = this._state(this._p("heater_schedule"))?.state === "on";
@@ -682,7 +689,7 @@ class ChihirosCard extends HTMLElement {
     const field = (label, part, kind, extra = "") => {
       const value = this._value(e[part]);
       return `<label>${esc(label)}<input type="${kind}" data-entity="${esc(e[part] || "")}"
-        value="${esc(kind === "time" ? hhmm(value) : value ?? "")}" ${value === null ? "disabled" : ""} ${extra}></label>`;
+        value="${esc(kind === "time" ? hhmm(value) : value ?? "")}" ${this._missing(e[part]) ? "disabled" : ""} ${extra}></label>`;
     };
     const fields = {
       single: () => `<div class="grid2">${field(t.doseTime, "dose_time", "time")}${field(t.dailyDose, "daily_dose", "number", 'step="0.1"')}</div>`,
@@ -722,7 +729,10 @@ class ChihirosCard extends HTMLElement {
   _bind() {
     const root = this.shadowRoot;
     root.querySelectorAll("button[data-act]").forEach((button) => button.addEventListener("click", () => this._act(button)));
-    root.querySelectorAll("input[data-entity]").forEach((input) => input.addEventListener("change", () => this._set(input)));
+    root.querySelectorAll("input[data-entity]").forEach((input) =>
+      // A phone's time picker reports every wheel turn as a change; send the time once it closes.
+      input.addEventListener(input.type === "time" ? "blur" : "change", () => this._set(input))
+    );
     root.querySelectorAll("input[data-light]").forEach((input) => input.addEventListener("change", () => this._brightness(input)));
   }
 
@@ -753,11 +763,15 @@ class ChihirosCard extends HTMLElement {
       case "step": {
         const id = button.dataset.entity;
         const stateObj = this._state(id);
-        const value = num(this._value(id));
+        const value = this._pending?.[id] ?? num(this._value(id));
         if (value === null) break;
         const step = num(stateObj.attributes.step) ?? 0.5;
         const next = Math.min(num(stateObj.attributes.max) ?? 99, Math.max(num(stateObj.attributes.min) ?? 0, value + step * Number(button.dataset.dir)));
-        this._call("number", "set_value", id, { value: Math.round(next * 100) / 100 });
+        // Collect the taps and send the value once they stop, not one write per tap.
+        this._pending = { ...this._pending, [id]: Math.round(next * 100) / 100 };
+        clearTimeout(this._stepTimer);
+        this._stepTimer = setTimeout(() => this._sendPending(), STEP_DELAY);
+        this._render(true);
         break;
       }
       case "back":
@@ -770,6 +784,13 @@ class ChihirosCard extends HTMLElement {
     }
   }
 
+  async _sendPending() {
+    const pending = this._pending || {};
+    for (const [id, value] of Object.entries(pending)) await this._call("number", "set_value", id, { value });
+    this._pending = undefined;
+    this._render(true);
+  }
+
   _brightness(input) {
     const pct = Number(input.value);
     if (pct > 0) this._call("light", "turn_on", input.dataset.light, { brightness_pct: pct });
@@ -779,6 +800,10 @@ class ChihirosCard extends HTMLElement {
 
   _set(input) {
     const entityId = input.dataset.entity;
+    if (!input.value || input.value === input.defaultValue) {
+      this._render(true);
+      return;
+    }
     if (input.type === "time") this._call("time", "set_value", entityId, { time: `${input.value}:00` });
     else if (input.type === "number") this._call("number", "set_value", entityId, { value: Number(input.value) });
     else this._call("text", "set_value", entityId, { value: input.value });
