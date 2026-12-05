@@ -24,7 +24,9 @@ from homeassistant.components.select import SelectEntity
 from homeassistant.components.switch import SwitchEntity
 from homeassistant.components.time import TimeEntity
 from homeassistant.const import UnitOfVolume
+from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity import EntityCategory
 
 from .const import DOMAIN
@@ -95,6 +97,46 @@ def _free(config: PumpScheduleConfig, dose_time: str, daily_ml: float) -> tuple[
 _BUILDERS = {"single": _single, "auto": _hourly, "timer": _timer, "free": _free}
 
 
+_WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+
+
+def runs_on(config: PumpScheduleConfig, day: datetime.date) -> bool:
+    """Return whether the schedule doses on ``day``."""
+    days = PUMP_DAY_PRESETS[config.days]
+    return "everyday" in days or _WEEKDAYS[day.weekday()] in days
+
+
+def dose_events(config: PumpScheduleConfig, dose_time: str, daily_ml: float) -> list[tuple[int, float]]:
+    """Return a day's doses as (minute of day, mL), or none when the settings are invalid.
+
+    Custom windows are taken as evenly spaced doses from the window start, as the pump spreads them.
+    """
+    try:
+        points, total = _BUILDERS[config.type](config, dose_time, daily_ml)
+    except HomeAssistantError:
+        return []
+    if config.type == "auto":
+        hourly = total / 24
+        return [(hour * 60 + config.minute, hourly) for hour in range(24)]
+    if config.type == "free":
+        count = sum(point["count"] for point in points)
+        events = []
+        for point in points:
+            start, end = _minutes(point["start"]), _minutes(point["end"])
+            step = (end - start) / point["count"]
+            events.extend((int(start + step * index), total / count) for index in range(point["count"]))
+        return events
+    return [(_minutes(point["start"]), point["ml"]) for point in points]
+
+
+def planned_daily_ml(config: PumpScheduleConfig, dose_time: str, daily_ml: float) -> float:
+    """Return the average volume a day over a week of this schedule."""
+    per_dosing_day = sum(volume for _minute, volume in dose_events(config, dose_time, daily_ml))
+    monday = datetime.date(2024, 1, 1)
+    days = sum(runs_on(config, monday + datetime.timedelta(days=offset)) for offset in range(7))
+    return per_dosing_day * days / 7
+
+
 def schedule_service_data(config: PumpScheduleConfig, dose_time: str, daily_ml: float) -> dict[str, Any]:
     """Return ``set_dosing_schedule`` data for a channel's settings, or raise when they are invalid."""
     points, total = _BUILDERS[config.type](config, dose_time, daily_ml)
@@ -103,6 +145,33 @@ def schedule_service_data(config: PumpScheduleConfig, dose_time: str, daily_ml: 
 
 class _PumpScheduleEntity(ChihirosContainerEntity):
     _attr_entity_category = EntityCategory.CONFIG
+    # Schedule types this setting belongs to; it is hidden while another type is chosen.
+    _types: tuple[str, ...] | None = None
+
+    async def async_added_to_hass(self) -> None:
+        """Show or hide the setting for the chosen type."""
+        await super().async_added_to_hass()
+        self._async_apply_visibility()
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        self._async_apply_visibility()
+        super()._handle_coordinator_update()
+
+    @callback
+    def _async_apply_visibility(self) -> None:
+        """Hide settings of the other schedule types; a setting the user hid stays hidden."""
+        entry = self.registry_entry
+        if self._types is None or entry is None:
+            return
+        hide = self._config.type not in self._types
+        if hide and entry.hidden_by is None:
+            hidden_by: er.RegistryEntryHider | None = er.RegistryEntryHider.INTEGRATION
+        elif not hide and entry.hidden_by is er.RegistryEntryHider.INTEGRATION:
+            hidden_by = None
+        else:
+            return
+        er.async_get(self.hass).async_update_entity(self.entity_id, hidden_by=hidden_by)
 
     @property
     def _config(self) -> PumpScheduleConfig:
@@ -200,6 +269,7 @@ class ChihirosPumpDoseTime(_PumpScheduleEntity, TimeEntity):
     """Time of the single daily dose."""
 
     _attr_icon = "mdi:clock-outline"
+    _types = ("single",)
     _key = "dose_time"
     _label = "dose time"
 
@@ -223,6 +293,7 @@ class ChihirosPumpDailyDose(_PumpScheduleEntity, NumberEntity):
     _attr_native_step = 0.1
     _attr_native_unit_of_measurement = UnitOfVolume.MILLILITERS
     _attr_icon = "mdi:water-plus-outline"
+    _types = ("single", "auto", "free")
     _key = "daily_dose"
     _label = "daily dose"
 
@@ -245,6 +316,7 @@ class ChihirosPumpHourlyMinute(_PumpScheduleEntity, NumberEntity):
     _attr_native_max_value = 59
     _attr_native_step = 1
     _attr_icon = "mdi:timer-sand"
+    _types = ("auto",)
     _key = "hourly_minute"
     _label = "hourly minute"
 
@@ -262,6 +334,7 @@ class ChihirosPumpHourlyMinute(_PumpScheduleEntity, NumberEntity):
 def _slot_time(index: int) -> type[_PumpScheduleEntity]:
     class _SlotTime(_PumpScheduleEntity, TimeEntity):
         _attr_icon = "mdi:clock-outline"
+        _types = ("timer",)
         _key = f"timer_{index + 1}_time"
         _label = f"time {index + 1}"
 
@@ -285,6 +358,7 @@ def _slot_volume(index: int) -> type[_PumpScheduleEntity]:
         _attr_native_step = 0.1
         _attr_native_unit_of_measurement = UnitOfVolume.MILLILITERS
         _attr_icon = "mdi:water-plus-outline"
+        _types = ("timer",)
         _key = f"timer_{index + 1}_ml"
         _label = f"time {index + 1} dose"
 
@@ -305,6 +379,7 @@ def _window_time(index: int, position: int) -> type[_PumpScheduleEntity]:
 
     class _WindowTime(_PumpScheduleEntity, TimeEntity):
         _attr_icon = "mdi:clock-start" if position == 0 else "mdi:clock-end"
+        _types = ("free",)
         _key = f"window_{index + 1}_{which}"
         _label = f"window {index + 1} {which}"
 
@@ -327,6 +402,7 @@ def _window_count(index: int) -> type[_PumpScheduleEntity]:
         _attr_native_max_value = MAX_DOSES_PER_DAY
         _attr_native_step = 1
         _attr_icon = "mdi:counter"
+        _types = ("free",)
         _key = f"window_{index + 1}_count"
         _label = f"window {index + 1} doses"
 
