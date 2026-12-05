@@ -125,12 +125,8 @@ def _entity(hass: HomeAssistant, entry: ConfigEntry, domain: str, suffix: str) -
 
 
 async def _choose_type(hass: HomeAssistant, entry: ConfigEntry, schedule_type: str, option: str) -> None:
-    """Choose a pump schedule type, then reload as Home Assistant does to add the newly enabled settings."""
-    try:
-        await _call(hass, "select", "select_option", entity_id=schedule_type, option=option)
-    finally:
-        assert await hass.config_entries.async_reload(entry.entry_id)
-        await hass.async_block_till_done()
+    """Choose a pump schedule type."""
+    await _call(hass, "select", "select_option", entity_id=schedule_type, option=option)
 
 
 async def _call(hass: HomeAssistant, domain: str, service: str, **data: object) -> None:
@@ -1149,16 +1145,14 @@ async def test_pump_channel_liquid_name_and_daily_schedule(ha: HomeAssistant, pr
     assert ha.states.get(remaining).attributes["friendly_name"].endswith("Pump 1 container remaining")
     assert ha.states.is_state(schedule, "off")
 
-    # Only the settings of the chosen type are enabled; Home Assistant reloads the device to add new ones.
+    # Every type's settings stay enabled; a setting an earlier version disabled is enabled again on load.
     registry = er.async_get(ha)
     timer_time = _entity(ha, entry, "time", "dosing_pump_1_timer_1_time")
-    assert registry.async_get(dose_time).disabled_by is None
-    assert registry.async_get(timer_time).disabled_by is er.RegistryEntryDisabler.INTEGRATION
-    await _choose_type(ha, entry, schedule_type, "timer")
-    assert registry.async_get(dose_time).disabled_by is er.RegistryEntryDisabler.INTEGRATION
     assert ha.states.get(timer_time) is not None
-    await _choose_type(ha, entry, schedule_type, "single")
-    assert ha.states.get(dose_time) is not None
+    registry.async_update_entity(timer_time, disabled_by=er.RegistryEntryDisabler.INTEGRATION)
+    assert await ha.config_entries.async_reload(entry.entry_id)
+    await ha.async_block_till_done()
+    assert registry.async_get(timer_time).disabled_by is None
 
     # Drafts touch nothing; enabling the schedule programs one dose a day.
     await _call(ha, "time", "set_value", entity_id=dose_time, time="08:30:00")

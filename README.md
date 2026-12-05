@@ -304,10 +304,8 @@ app's limits are checked before anything is written: at least 0.2 mL a dose, at
 most 24 doses a day, windows of at least 30 minutes. The former per-channel
 mode selects are removed from the registry on upgrade.
 
-Only the settings of the chosen type are enabled; the integration disables the
-others, so the device page lists just the ones in use (a setting you disable
-yourself stays disabled). After a type change, Home Assistant reloads the device
-about 30 seconds later to add the newly enabled settings. The setting names
+All types' settings stay enabled, so they are ready as soon as a type is
+chosen; the card shows only the chosen type's. The setting names
 carry a letter (`a) schedule type`, `b) days`, `c) daily dose`, `d) …`,
 `e) container size`) so the device page lists them in that order.
 
