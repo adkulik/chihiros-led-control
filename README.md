@@ -318,6 +318,27 @@ reports no counters (attribute `source`: `home_assistant` or `pump`); the
 container level counts down from it for such pumps, and **container lasts**
 divides the remaining volume by the schedule's average daily volume.
 
+#### Dosing pump card
+
+The integration brings its own dashboard card, loaded on every dashboard with
+no separate install. Add it from the card picker (**Chihiros dosing pump**) or
+in YAML:
+
+```yaml
+type: custom:chihiros-pump-card
+device: <device id of the pump>
+title: Aquarium dosing # optional, default: the device name
+colors: ["#0d9488", "#7c3aed"] # optional, one per channel
+```
+
+Per channel it shows the container level as a ring (orange below 20 %), the
+days it lasts, the liquid name and the running schedule, with the schedule
+switch, **dose now**, **refilled** and a settings view. The settings view shows
+the schedule type, the days and only the chosen type's fields, plus the liquid
+name, container size and manual dose. A type chosen in Home Assistant but not
+yet written to the pump is flagged. Texts are Hungarian or English, following
+the user's language.
+
 #### Scheduling a legacy dosing pump
 
 `chihiros.set_channel_active` disables a legacy schedule by clearing its time

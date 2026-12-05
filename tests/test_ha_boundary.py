@@ -27,6 +27,7 @@ from homeassistant.data_entry_flow import FlowResultType, InvalidData  # noqa: E
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError  # noqa: E402
 from homeassistant.helpers import entity_registry as er  # noqa: E402
 from homeassistant.helpers import issue_registry as ir  # noqa: E402
+from homeassistant.helpers.aiohttp_client import async_get_clientsession  # noqa: E402
 from homeassistant.helpers.entity import EntityCategory  # noqa: E402
 from homeassistant.helpers.storage import Store  # noqa: E402
 from homeassistant.helpers.sun import get_astral_event_date  # noqa: E402
@@ -989,6 +990,29 @@ async def test_pump_counts_scheduled_and_manual_doses(ha: HomeAssistant, proxy: 
     assert ha.states.is_state(today, "3.5")
     assert ha.states.is_state(_entity(ha, entry, "number", "dosing_pump_1_container_remaining"), "99.0")
     assert ha.states.is_state(_entity(ha, entry, "sensor", "dosing_pump_1_container_days_left"), "39.6")
+
+
+async def test_pump_card_is_served_and_finds_each_channels_entities(ha: HomeAssistant, proxy: PeripheralProxy) -> None:
+    """The integration serves the pump card and tells it which entity plays which part on each channel."""
+    proxy.advertise(PUMP, "DYTDOS-test", ScriptedResponder())
+    entry = await _add_device(ha, PUMP, pump_count=2)
+    card = importlib.import_module(f"custom_components.{DOMAIN}.frontend")
+    schedule = _entity(ha, entry, "switch", "dosing_pump_1_schedule")
+    device_id = er.async_get(ha).async_get(schedule).device_id
+
+    layout = card.pump_entities(ha, device_id)
+    assert [channel["channel"] for channel in layout["channels"]] == [1, 2]
+    assert layout["channels"][0]["entities"]["schedule"] == schedule
+    assert layout["channels"][1]["entities"]["dosed_today"] == _entity(
+        ha, entry, "sensor", "dosing_pump_2_dosing_daily_ul"
+    )
+    assert layout["channels"][1]["entities"]["timer_4_ml"] == _entity(ha, entry, "number", "dosing_pump_2_timer_4_ml")
+    assert card.pump_entities(ha, "not-a-device") is None
+
+    url = f"http://127.0.0.1:{ha.http.server_port}/{DOMAIN}_static/chihiros-pump-card.js"
+    async with async_get_clientsession(ha).get(url) as response:
+        assert response.status == 200
+        assert 'customElements.define("chihiros-pump-card"' in await response.text()
 
 
 def _schedule_payloads(ble: ScriptedResponder) -> list[str]:
