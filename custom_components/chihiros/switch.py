@@ -12,6 +12,7 @@ from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
 
+from .accessory_devices import accessory_entities
 from .co2 import co2_switches
 from .const import DOMAIN
 from .container import container_entities
@@ -46,6 +47,7 @@ async def async_setup_entry(
     entities.extend(led_schedule_entities(chihiros_data))
     entities.extend(container_entities(chihiros_data, "switch"))
     entities.extend(heater_schedule_entities(chihiros_data, "switch"))
+    entities.extend(accessory_entities(chihiros_data, "switch"))
     if not is_device_kind(chihiros_data.device, DeviceKind.LED):
         if entities:
             async_add_entities(entities)

@@ -17,6 +17,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.helpers.restore_state import async_get as async_get_restore_data
 
+from .accessory_devices import accessory_entities
 from .const import DOMAIN
 from .container import container_entities
 from .entity import chihiros_device_info, chihiros_unique_id
@@ -72,6 +73,7 @@ async def async_setup_entry(
     entities.extend(_heater_numbers(chihiros_data))
     entities.extend(light_control_entities(chihiros_data, "number"))
     entities.extend(heater_schedule_entities(chihiros_data, "number"))
+    entities.extend(accessory_entities(chihiros_data, "number"))
     if entities:
         async_add_entities(entities)
 

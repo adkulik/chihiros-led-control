@@ -146,6 +146,9 @@
       "indicator_led": {
         "name": "Indicator LED"
       },
+      "fan_eco": {
+        "name": "Fan eco mode"
+      },
       "heater_automatic_power": {
         "name": "Automatic power increase"
       },
@@ -174,6 +177,18 @@
       },
       "acclimatization_weeks": {
         "name": "Acclimatization weeks"
+      },
+      "fan_full_speed_temperature": {
+        "name": "Fan full speed temperature"
+      },
+      "fan_alarm_temperature": {
+        "name": "Fan alarm temperature"
+      },
+      "doctor_tds": {
+        "name": "TDS"
+      },
+      "doctor_volume": {
+        "name": "Tank volume"
       },
       "fan_start_temperature": {
         "name": "Fan start temperature"
@@ -265,6 +280,18 @@
       },
       "last_notification": {
         "name": "Last notification"
+      },
+      "fan_level": {
+        "name": "Fan level"
+      },
+      "water_temperature": {
+        "name": "Water temperature"
+      },
+      "room_temperature": {
+        "name": "Room temperature"
+      },
+      "humidity": {
+        "name": "Humidity"
       },
       "fan_speed": {
         "name": "Fan speed"

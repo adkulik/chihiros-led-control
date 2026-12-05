@@ -26,8 +26,8 @@ def test_manifest_bluetooth_matchers_follow_app_prefix_discovery() -> None:
 
     Home Assistant rejects local name matchers shorter than three literal
     characters, and the vendor app scans by `DY*` prefix. To avoid surfacing
-    unsupported Chihiros families (CO2 controllers, chillers, fans, gateways,
-    power outlets) in discovery, the manifest pins one matcher per supported
+    unsupported Chihiros families (CO2 generators, chillers, gateways, power
+    outlets) in discovery, the manifest pins one matcher per supported
     family instead of using broad `DY?*` buckets.
     """
     prefixes = _manifest_local_name_prefixes()
@@ -44,7 +44,7 @@ def test_manifest_bluetooth_matchers_exclude_unsupported_families() -> None:
     Three prefixes are unavoidably matched because the supported single-letter
     family codes `DYA` and `DYC` require the `DYA*` / `DYC*` matchers:
     ``DYAPRCO2`` (CO2), ``DYCHIL`` (chiller) and ``DYCO2``. Every other known
-    unsupported family (fans, gateways, outlets, doctors, unsupported lights)
+    unsupported family (gateways, outlets, unsupported lights)
     must not be matched.
     """
     prefixes = _manifest_local_name_prefixes()
@@ -54,12 +54,9 @@ def test_manifest_bluetooth_matchers_exclude_unsupported_families() -> None:
         "DYCHIL",  # chiller
         "DYCO2",  # CO2 controller
         "DYECO",  # eco device
-        "DYFAN",  # cooling fan
         "DYGATE",  # gateway
         "DYPWR",  # power outlet
         "DYPWSK",  # power socket
-        "DYNDOC",  # doctor
-        "DYNFAN",  # new-gen cooling fan
         "DYNGATE",  # new-gen gateway
         "DYNSCO2",  # new-gen CO2
         "DYLITE",  # unsupported light

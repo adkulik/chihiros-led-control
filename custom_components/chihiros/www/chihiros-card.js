@@ -107,6 +107,20 @@ const TEXT = {
     speed: "Sebesség",
     preRun: "Előfutás (mp)",
     stirChannels: (n) => `${n} keverőcsatorna`,
+    water: "Víz",
+    room: "Szoba",
+    humidity: "Páratartalom",
+    auto: "Automatikus",
+    manualMode: "Kézi",
+    fanAuto: (a, b) => `${a}–${b} °C között gyorsul`,
+    fanStart: "Indulási hőmérséklet (°C)",
+    fanFull: "Teljes sebesség (°C)",
+    fanAlert: "Riasztási hőmérséklet (°C)",
+    eco: "Eco mód (csendes)",
+    tds: "TDS (ppm)",
+    volume: "Tartály térfogata (L)",
+    doctorNote: "A Doctor ezekből számolja ki a kezelést. Változtatáskor mindkét érték elmegy.",
+    experimental: "Kísérleti: ehhez az eszközhöz még nem volt valódi teszt.",
   },
   en: {
     channels: (n) => `${n} channels`,
@@ -197,6 +211,20 @@ const TEXT = {
     speed: "Speed",
     preRun: "Pre-run (s)",
     stirChannels: (n) => `${n} stirring channels`,
+    water: "Water",
+    room: "Room",
+    humidity: "Humidity",
+    auto: "Automatic",
+    manualMode: "Manual",
+    fanAuto: (a, b) => `speeds up between ${a} and ${b} °C`,
+    fanStart: "Start temperature (°C)",
+    fanFull: "Full speed at (°C)",
+    fanAlert: "Alarm temperature (°C)",
+    eco: "Eco mode (quiet)",
+    tds: "TDS (ppm)",
+    volume: "Tank volume (L)",
+    doctorNote: "The Doctor works out its treatment from these. A change sends both values.",
+    experimental: "Experimental: not yet tested on a real device.",
   },
 };
 
@@ -322,6 +350,8 @@ class ChihirosCard extends HTMLElement {
       light: [this._light, this._lightSettings],
       co2: [this._co2, this._co2Settings],
       stirrer: [this._stirrer, this._stirrerSettings],
+      fan: [this._fan, this._fanSettings],
+      doctor: [this._doctor, this._doctor],
     }[kind];
     if (!views) return `<p class="note">${esc(this._t.unsupported)}</p>`;
     return (this._view ? views[1] : views[0]).call(this);
@@ -581,6 +611,66 @@ class ChihirosCard extends HTMLElement {
       this._value(this._p("fan_temperature_celsius")) !== null ? `${fmt(this._value(this._p("fan_temperature_celsius")))} °C` : "",
     ].filter(Boolean);
     return this._switch(t.fan, id, bits.join(" · "));
+  }
+
+  // Cooling fan --------------------------------------------------------------
+
+  _fan() {
+    const t = this._t;
+    const fanId = this._p("cooling_fan");
+    const fanObj = this._state(fanId);
+    const auto = fanObj?.attributes?.preset_mode === "Auto";
+    const on = fanObj?.state === "on";
+    const pct = this._pending?.[fanId] ?? fanObj?.attributes?.percentage ?? 0;
+    const water = this._value(this._p("cooling_fan_water_temperature"));
+    const room = this._value(this._p("cooling_fan_room_temperature"));
+    const humidity = this._value(this._p("cooling_fan_humidity"));
+    const start = this._value(this._p("cooling_fan_start_temperature"));
+    const full = this._value(this._p("cooling_fan_full_speed_temperature"));
+    const sub = auto ? `${t.auto} · ${t.fanAuto(fmt(start, 0), fmt(full, 0))}` : on ? `${t.manualMode} · ${pct}%` : t.lampOff;
+    return `
+      ${this._head(sub, this._available(fanId))}
+      <div class="big">
+        <div><span class="value">${fmt(water)}</span><span class="unit">°C</span></div>
+        <div class="stepper"><div><small>${esc(t.room)}</small><strong>${fmt(room)} °C</strong></div>
+          <div><small>${esc(t.humidity)}</small><strong>${fmt(humidity, 0)}%</strong></div></div>
+      </div>
+      ${this._switch(t.fan, fanId, `${pct}%`)}
+      <div class="seg two">
+        <button class="opt ${auto ? "sel" : ""}" aria-pressed="${auto}" data-act="fan-preset" data-entity="${esc(fanId)}" data-option="Auto">${esc(t.auto)}</button>
+        <button class="opt ${auto ? "" : "sel"}" aria-pressed="${!auto}" data-act="fan-preset" data-entity="${esc(fanId)}" data-option="Manual">${esc(t.manualMode)}</button>
+      </div>
+      ${auto ? "" : `<div class="lightrow"><div class="grow"><span>${esc(t.speed)}</span></div>
+        <input type="range" min="0" max="100" value="${pct}" data-fan="${esc(fanId)}" aria-label="${esc(t.speed)}"></div>`}
+      <p class="hint">${esc(t.experimental)}</p>
+      <div class="actions"><button data-act="open">${icon("tune")} ${esc(t.settingsOf)}</button></div>`;
+  }
+
+  _fanSettings() {
+    const t = this._t;
+    return `
+      ${this._settingsHead(this._config.title || this._layout.name)}
+      <div class="grid2">
+        ${this._field(t.fanStart, this._p("cooling_fan_start_temperature"), "number", 'min="15" max="40"')}
+        ${this._field(t.fanFull, this._p("cooling_fan_full_speed_temperature"), "number", 'min="15" max="40"')}
+        ${this._field(t.fanAlert, this._p("cooling_fan_alert_temperature"), "number", 'min="15" max="40"')}
+      </div>
+      ${this._switch(t.eco, this._p("cooling_fan_eco"))}`;
+  }
+
+  // Doctor -------------------------------------------------------------------
+
+  _doctor() {
+    const t = this._t;
+    const tdsId = this._p("doctor_tds");
+    return `
+      ${this._head(`${fmt(this._value(tdsId), 0)} ppm · ${fmt(this._value(this._p("doctor_volume")))} L`, this._available(tdsId))}
+      <div class="grid2">
+        ${this._field(t.tds, tdsId, "number", 'min="1" step="1"')}
+        ${this._field(t.volume, this._p("doctor_volume"), "number", 'min="1" step="0.5"')}
+      </div>
+      <p class="hint">${esc(t.doctorNote)}</p>
+      <p class="hint">${esc(t.experimental)}</p>`;
   }
 
   // Magnetic stirrer --------------------------------------------------------
@@ -882,6 +972,9 @@ class ChihirosCard extends HTMLElement {
         this._call(id.split(".")[0], this._state(id)?.state === "on" ? "turn_off" : "turn_on", id);
         break;
       }
+      case "fan-preset":
+        this._call("fan", "set_preset_mode", button.dataset.entity, { preset_mode: button.dataset.option });
+        break;
       case "lamp-power": {
         const service = button.dataset.on === "true" ? "turn_off" : "turn_on";
         for (const id of this._layout.lights) this._call("light", service, id);
@@ -920,7 +1013,10 @@ class ChihirosCard extends HTMLElement {
     const lights = this._pendingLight || {};
     this._pending = undefined;
     this._pendingLight = undefined;
-    for (const [id, value] of Object.entries(pending)) await this._call("number", "set_value", id, { value });
+    for (const [id, value] of Object.entries(pending)) {
+      if (id.startsWith("fan.")) await this._call("fan", "set_percentage", id, { percentage: value });
+      else await this._call("number", "set_value", id, { value });
+    }
     for (const [id, pcts] of Object.entries(lights)) await this._sendLight(id, pcts);
     this._render(true);
   }
@@ -928,8 +1024,8 @@ class ChihirosCard extends HTMLElement {
   // Sliders collect their moves and send the last value once they rest, not one write per step.
   _slide(input, moving = false) {
     const value = Number(input.value);
-    if (input.dataset.number) {
-      this._pending = { ...this._pending, [input.dataset.number]: value };
+    if (input.dataset.number || input.dataset.fan) {
+      this._pending = { ...this._pending, [input.dataset.number || input.dataset.fan]: value };
     } else {
       const id = input.dataset.light;
       const current = this._pendingLight?.[id] || [...this.shadowRoot.querySelectorAll(`input[data-light="${CSS.escape(id)}"]`)].map((el) => Number(el.value));
@@ -1016,6 +1112,7 @@ const STYLE = `
   input:disabled { opacity: .5; }
   .seg { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; padding: 4px;
     border-radius: 12px; background: var(--secondary-background-color); }
+  .seg.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .seg .opt { min-height: 40px; border: none; border-radius: 9px; background: transparent; font-size: 13px;
     font-weight: 600; }
   .seg .opt.sel { background: var(--card-background-color); color: var(--primary-color);
@@ -1064,7 +1161,7 @@ if (!customElements.get("chihiros-card")) {
   window.customCards.push({
     type: "chihiros-card",
     name: "Chihiros",
-    description: "Dosing pump, lamp, heater or CO2 controller: levels, schedules and settings in one card.",
+    description: "Any Chihiros device – pump, lamp, heater, CO2, stirrer, fan, Doctor – in one card.",
     documentationURL: "https://github.com/TheMicDiet/chihiros-led-control",
   });
 }

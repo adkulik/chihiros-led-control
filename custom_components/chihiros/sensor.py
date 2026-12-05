@@ -28,6 +28,7 @@ from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.util import dt as dt_util
 
+from .accessory_devices import AccessoryChihirosData, accessory_entities
 from .const import DOMAIN
 from .container import container_entities
 from .coordinator import (
@@ -169,6 +170,10 @@ async def async_setup_entry(
     """Set up notification sensors for Chihiros LED Control."""
     chihiros_data: ChihirosData = hass.data[DOMAIN][entry.entry_id]
     if is_device_kind(chihiros_data.device, DeviceKind.CO2_CONTROLLER):
+        return
+    if isinstance(chihiros_data, AccessoryChihirosData):
+        async_add_entities(accessory_entities(chihiros_data, "sensor"))
+        hass.async_create_task(_async_request_initial_status(chihiros_data.coordinator))
         return
     if isinstance(chihiros_data, DosingChihirosData):
         _async_setup_dosing_sensors(hass, chihiros_data, async_add_entities)

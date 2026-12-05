@@ -43,6 +43,8 @@ FAN = "AA:BB:CC:00:00:05"
 STIRRER = "AA:BB:CC:00:00:0F"
 HEATER = "AA:BB:CC:00:00:10"
 CO2 = "AA:BB:CC:00:00:11"
+COOLING_FAN = "AA:BB:CC:00:00:12"
+DOCTOR = "AA:BB:CC:00:00:13"
 
 pytestmark = [pytest.mark.homeassistant, pytest.mark.integration]
 DOMAIN = "chihiros"
@@ -1027,6 +1029,47 @@ async def test_card_is_served_and_finds_each_devices_entities(ha: HomeAssistant,
     async with async_get_clientsession(ha).get(url) as response:
         assert response.status == 200
         assert 'customElements.define("chihiros-card"' in await response.text()
+
+
+async def test_cooling_fan_runs_reports_and_keeps_its_settings(ha: HomeAssistant, proxy: PeripheralProxy) -> None:
+    """A stand-alone fan gets speed, auto and eco frames and shows what it reports."""
+    ble = ScriptedResponder()
+    status = bytes([0x5B, 0x01, 0x0D, 0x00, 0x01, 45, 0x1A, 0x80, 0x00, 0x00, 0x00, 0xFA, 62, 0x00])
+    ble.expect(165, 4, [8], respond=[status])
+    proxy.advertise(COOLING_FAN, "DYNFAN-test", ble)
+    entry = await _add_device(ha, COOLING_FAN)
+    fan = _entity(ha, entry, "fan", "cooling_fan")
+    water = _entity(ha, entry, "sensor", "cooling_fan_water_temperature")
+
+    await _call(ha, "fan", "set_percentage", entity_id=fan, percentage=70)
+    assert _payloads(ble, 7)[-1] == "ff 46"
+    assert ha.states.is_state(water, "25.0")
+    assert ha.states.is_state(_entity(ha, entry, "sensor", "cooling_fan_humidity"), "62")
+
+    await _call(ha, "fan", "set_preset_mode", entity_id=fan, preset_mode="Auto")
+    assert _payloads(ble, 33)[-1] == "1a 1e ff"  # 26 and 30 °C
+    full_speed = _entity(ha, entry, "number", "cooling_fan_full_speed_temperature")
+    with pytest.raises(ServiceValidationError, match="above the start"):
+        await _call(ha, "number", "set_value", entity_id=full_speed, value=20)
+    await _call(ha, "number", "set_value", entity_id=full_speed, value=32)
+    assert _payloads(ble, 33)[-1] == "1a 20 ff"
+    await _call(ha, "switch", "turn_on", entity_id=_entity(ha, entry, "switch", "cooling_fan_eco"))
+    assert _payloads(ble, 5)[-1] == "23 ff ff"
+
+    assert await ha.config_entries.async_reload(entry.entry_id)
+    await ha.async_block_till_done()
+    assert ha.states.get(fan).attributes["preset_mode"] == "Auto"
+    assert ha.states.is_state(full_speed, "32")
+
+
+async def test_doctor_sends_tds_and_volume_in_order(ha: HomeAssistant, proxy: PeripheralProxy) -> None:
+    """Changing either Doctor setting sends TDS first, then the tank volume."""
+    ble = ScriptedResponder()
+    proxy.advertise(DOCTOR, "DYNDOC-test", ble)
+    entry = await _add_device(ha, DOCTOR)
+    await _call(ha, "number", "set_value", entity_id=_entity(ha, entry, "number", "doctor_volume"), value=80)
+    assert _payloads(ble, 1) == ["00 fa", "00 a0"]  # 100 ppm / 0.4, 80 L × 2
+    assert [frame[0] for frame in ble.writes if frame[5] == 4] == [0xA5]
 
 
 def _schedule_payloads(ble: ScriptedResponder) -> list[str]:

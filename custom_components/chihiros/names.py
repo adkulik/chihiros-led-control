@@ -66,6 +66,27 @@ ENTITY_NAMES: tuple[EntityName, ...] = (
     _n("sensor", "last_notification", "Last Notification", "Last notification", "Utolsó üzenet"),
     # Fan.
     _n("fan", "fan", "Fan", "Fan", "Ventilátor"),
+    _n(
+        "number",
+        "fan_full_speed_temperature",
+        "Fan full speed temp",
+        "Fan full speed temperature",
+        "Ventilátor: teljes sebesség hőmérséklete",
+    ),
+    _n(
+        "number",
+        "fan_alarm_temperature",
+        "Fan alarm temp",
+        "Fan alarm temperature",
+        "Ventilátor: riasztási hőmérséklet",
+    ),
+    _n("switch", "fan_eco", "Fan eco mode", "Fan eco mode", "Ventilátor: eco mód"),
+    _n("sensor", "fan_level", "Fan level", "Fan level", "Ventilátor teljesítménye"),
+    _n("sensor", "water_temperature", "Water temperature", "Water temperature", "Vízhőmérséklet"),
+    _n("sensor", "room_temperature", "Room temperature", "Room temperature", "Szobahőmérséklet"),
+    _n("sensor", "humidity", "Humidity", "Humidity", "Páratartalom"),
+    _n("number", "doctor_tds", "TDS", "TDS", "TDS"),
+    _n("number", "doctor_volume", "Tank volume", "Tank volume", "Tartály térfogata"),
     _n("sensor", "fan_speed", "Fan Speed", "Fan speed", "Ventilátor fordulatszám"),
     _n("sensor", "fan_temperature", "Temperature", "Temperature", "Hőmérséklet"),
     _n(

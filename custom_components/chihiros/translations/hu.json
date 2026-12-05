@@ -42,6 +42,9 @@
             "indicator_led": {
                 "name": "Jelző LED"
             },
+            "fan_eco": {
+                "name": "Ventilátor: eco mód"
+            },
             "heater_automatic_power": {
                 "name": "Automatikus teljesítménynövelés"
             },
@@ -70,6 +73,18 @@
             },
             "acclimatization_weeks": {
                 "name": "Szoktatás: hetek"
+            },
+            "fan_full_speed_temperature": {
+                "name": "Ventilátor: teljes sebesség hőmérséklete"
+            },
+            "fan_alarm_temperature": {
+                "name": "Ventilátor: riasztási hőmérséklet"
+            },
+            "doctor_tds": {
+                "name": "TDS"
+            },
+            "doctor_volume": {
+                "name": "Tartály térfogata"
             },
             "fan_start_temperature": {
                 "name": "Ventilátor: indulási hőmérséklet"
@@ -161,6 +176,18 @@
             },
             "last_notification": {
                 "name": "Utolsó üzenet"
+            },
+            "fan_level": {
+                "name": "Ventilátor teljesítménye"
+            },
+            "water_temperature": {
+                "name": "Vízhőmérséklet"
+            },
+            "room_temperature": {
+                "name": "Szobahőmérséklet"
+            },
+            "humidity": {
+                "name": "Páratartalom"
             },
             "fan_speed": {
                 "name": "Ventilátor fordulatszám"

@@ -16,6 +16,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
 
+from .accessory_devices import accessory_entities
 from .const import DOMAIN
 from .coordinator import ATTR_FAN_RPM, ChihirosDataUpdateCoordinator
 from .entity import chihiros_device_info, chihiros_unique_id
@@ -35,6 +36,9 @@ async def async_setup_entry(
 ) -> None:
     """Set up the fan platform for fan-equipped Chihiros devices."""
     chihiros_data: ChihirosData = hass.data[DOMAIN][entry.entry_id]
+    if entities := accessory_entities(chihiros_data, "fan"):
+        async_add_entities(entities)
+        return
     if not has_led_feature(chihiros_data.device, LedFeature.FAN):
         return
     device = cast(LedChihirosClient, chihiros_data.device)

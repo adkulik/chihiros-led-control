@@ -21,7 +21,9 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
 from .const import DOMAIN
-from .models import Co2ChihirosData, DosingChihirosData, HeaterChihirosData, StirrerChihirosData
+from .models import Co2ChihirosData, DosingChihirosData, HeaterChihirosData
+from .runtime import is_device_kind
+from .vendor.chihiros_led_control.models import DeviceKind
 
 CARD_URL = f"/{DOMAIN}_static"
 CARD_FILE = "chihiros-card.js"
@@ -74,16 +76,20 @@ def _device_data(hass: HomeAssistant, device_id: str) -> tuple[dr.DeviceEntry, A
     return None
 
 
+_KIND_BY_DATA = ((DosingChihirosData, "pump"), (HeaterChihirosData, "heater"), (Co2ChihirosData, "co2"))
+_KIND_BY_DEVICE = (
+    (DeviceKind.MAG_STIRRER, "stirrer"),
+    (DeviceKind.FAN, "fan"),
+    (DeviceKind.DOCTOR, "doctor"),
+)
+
+
 def _kind(data: Any, lights: list[str]) -> str:
-    if isinstance(data, DosingChihirosData):
-        return "pump"
-    if isinstance(data, HeaterChihirosData):
-        return "heater"
-    if isinstance(data, Co2ChihirosData):
-        return "co2"
-    if isinstance(data, StirrerChihirosData):
-        return "stirrer"
-    return "light" if lights else "other"
+    kind = next((name for data_type, name in _KIND_BY_DATA if isinstance(data, data_type)), None)
+    kind = kind or next(
+        (name for device_kind, name in _KIND_BY_DEVICE if is_device_kind(data.device, device_kind)), None
+    )
+    return kind or ("light" if lights else "other")
 
 
 def device_entities(hass: HomeAssistant, device_id: str) -> dict[str, Any] | None:
@@ -116,7 +122,7 @@ def device_entities(hass: HomeAssistant, device_id: str) -> dict[str, Any] | Non
             }
             for pump_number in range(1, data.containers.pump_count + 1)
         ]
-    if result["kind"] == "stirrer":
+    if result["kind"] == "stirrer":  # a stirrer entry holds StirrerChihirosData
         result["channels"] = [
             {
                 "channel": number,

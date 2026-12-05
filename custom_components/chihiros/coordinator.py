@@ -21,6 +21,7 @@ from .runtime import BaseChihirosClient
 from .vendor.chihiros_led_control.models import DeviceKind
 from .vendor.chihiros_led_control.protocol.heater import heater_alarm_names
 from .vendor.chihiros_led_control.protocol.notifications import (
+    CoolingFanNotification,
     DosingDailyNotification,
     DosingModesNotification,
     DosingTotalsNotification,
@@ -315,6 +316,17 @@ def _apply_heater_status_notification(
     coordinator.data[ATTR_LAST_NOTIFICATION] = _notification_to_debug_dict(notification, "heater_status")
 
 
+def _apply_cooling_fan_notification(
+    coordinator: ChihirosDataUpdateCoordinator, notification: CoolingFanNotification
+) -> None:
+    """Store a stand-alone cooling fan's speed and readings."""
+    coordinator.data["cooling_fan_speed"] = notification.speed_percent
+    coordinator.data["cooling_fan_room_temperature"] = notification.room_temperature_celsius
+    coordinator.data["cooling_fan_water_temperature"] = notification.water_temperature_celsius
+    coordinator.data["cooling_fan_humidity"] = notification.humidity_percent
+    coordinator.data[ATTR_LAST_NOTIFICATION] = _notification_to_debug_dict(notification, "cooling_fan")
+
+
 _NOTIFICATION_APPLIERS: dict[type, Callable[[ChihirosDataUpdateCoordinator, ParsedNotification], None]] = {
     RuntimeNotification: _apply_runtime_notification,
     FanStatusNotification: _apply_fan_status_notification,
@@ -325,4 +337,5 @@ _NOTIFICATION_APPLIERS: dict[type, Callable[[ChihirosDataUpdateCoordinator, Pars
     HeaterTemperatureNotification: _apply_heater_temperature_notification,
     HeaterPowerNotification: _apply_heater_power_notification,
     HeaterStatusNotification: _apply_heater_status_notification,
+    CoolingFanNotification: _apply_cooling_fan_notification,
 }

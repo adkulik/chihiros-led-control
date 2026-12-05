@@ -94,6 +94,17 @@ class HeaterStatusNotification:
     raw: bytes = field(default=b"", compare=False)
 
 
+@dataclass(frozen=True)
+class CoolingFanNotification:
+    """Speed and readings pushed by a stand-alone cooling fan."""
+
+    speed_percent: int
+    room_temperature_celsius: float
+    water_temperature_celsius: float
+    humidity_percent: int
+    raw: bytes = field(default=b"", compare=False)
+
+
 ParsedNotification = (
     RuntimeNotification
     | FanStatusNotification
@@ -104,4 +115,5 @@ ParsedNotification = (
     | HeaterTemperatureNotification
     | HeaterPowerNotification
     | HeaterStatusNotification
+    | CoolingFanNotification
 )

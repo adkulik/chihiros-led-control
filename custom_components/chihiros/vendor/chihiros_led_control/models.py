@@ -17,6 +17,8 @@ class DeviceKind(StrEnum):
     MAG_STIRRER = "mag_stirrer"
     HEATER = "heater"
     CO2_CONTROLLER = "co2_controller"
+    FAN = "fan"
+    DOCTOR = "doctor"
 
 
 class LedProtocol(StrEnum):
@@ -157,7 +159,20 @@ class Co2ControllerSpec:
     """CO2 controller family metadata."""
 
 
-DeviceSpec: TypeAlias = LedSpec | DosingPumpSpec | MagStirrerSpec | HeaterSpec | Co2ControllerSpec
+@dataclass(frozen=True)
+class FanSpec:
+    """Stand-alone cooling fan family metadata."""
+
+
+@dataclass(frozen=True)
+class DoctorSpec:
+    """Doctor family metadata."""
+
+
+DeviceSpec: TypeAlias = (
+    LedSpec | DosingPumpSpec | MagStirrerSpec | HeaterSpec | Co2ControllerSpec | FanSpec | DoctorSpec
+)
+_SPEC_TYPES = (LedSpec, DosingPumpSpec, MagStirrerSpec, HeaterSpec, Co2ControllerSpec, FanSpec, DoctorSpec)
 
 
 @dataclass(frozen=True)
@@ -172,21 +187,13 @@ class DeviceModel:
 
     def __post_init__(self) -> None:
         """Reject untyped metadata at the profile boundary."""
-        if not isinstance(self.spec, (LedSpec, DosingPumpSpec, MagStirrerSpec, HeaterSpec, Co2ControllerSpec)):
-            raise TypeError("spec must be a LedSpec, DosingPumpSpec, MagStirrerSpec, HeaterSpec, or Co2ControllerSpec")
+        if not isinstance(self.spec, _SPEC_TYPES):
+            raise TypeError(f"spec must be one of {', '.join(spec.__name__ for spec in _SPEC_TYPES)}")
 
     @property
     def device_kind(self) -> DeviceKind:
         """Return the family discriminator derived from the specification."""
-        if isinstance(self.spec, LedSpec):
-            return DeviceKind.LED
-        if isinstance(self.spec, DosingPumpSpec):
-            return DeviceKind.DOSING_PUMP
-        if isinstance(self.spec, MagStirrerSpec):
-            return DeviceKind.MAG_STIRRER
-        if isinstance(self.spec, Co2ControllerSpec):
-            return DeviceKind.CO2_CONTROLLER
-        return DeviceKind.HEATER
+        return _KIND_BY_SPEC[type(self.spec)]
 
     @property
     def color_channels(self) -> Mapping[str, int]:
@@ -208,6 +215,18 @@ class DeviceModel:
         """Require replay by default only when all model identities are Lite."""
         return bool(self.advertised_codes) and all(replay_auto_on_reconnect(code) for code in self.advertised_codes)
 
+
+_KIND_BY_SPEC = MappingProxyType(
+    {
+        LedSpec: DeviceKind.LED,
+        DosingPumpSpec: DeviceKind.DOSING_PUMP,
+        MagStirrerSpec: DeviceKind.MAG_STIRRER,
+        HeaterSpec: DeviceKind.HEATER,
+        Co2ControllerSpec: DeviceKind.CO2_CONTROLLER,
+        FanSpec: DeviceKind.FAN,
+        DoctorSpec: DeviceKind.DOCTOR,
+    }
+)
 
 WHITE_CHANNELS = MappingProxyType({"white": 0})
 RGB_CHANNELS = MappingProxyType({"red": 0, "green": 1, "blue": 2})

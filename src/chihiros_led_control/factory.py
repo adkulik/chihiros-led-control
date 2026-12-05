@@ -8,12 +8,14 @@ from bleak.backends.scanner import AdvertisementData
 
 from .devices.base import DeviceClock
 from .devices.co2 import ChihirosCo2Controller
+from .devices.doctor import ChihirosDoctor
 from .devices.dosing import ChihirosDosingPump
+from .devices.fan import ChihirosCoolingFan
 from .devices.heater import ChihirosHeater
 from .devices.led import ChihirosDevice
 from .devices.stirrer import ChihirosMagStirrer
 from .exceptions import DeviceNotFound, UnsupportedDeviceError
-from .models import Co2ControllerSpec, DeviceModel, DosingPumpSpec, HeaterSpec, MagStirrerSpec
+from .models import Co2ControllerSpec, DeviceModel, DoctorSpec, DosingPumpSpec, FanSpec, HeaterSpec, MagStirrerSpec
 from .registry import (
     GENERIC_MODELS_BY_DEVICE_TYPE,
     detect_model,
@@ -25,6 +27,8 @@ _DEVICE_DRIVERS = {
     MagStirrerSpec: ChihirosMagStirrer,
     HeaterSpec: ChihirosHeater,
     Co2ControllerSpec: ChihirosCo2Controller,
+    FanSpec: ChihirosCoolingFan,
+    DoctorSpec: ChihirosDoctor,
 }
 
 
@@ -59,7 +63,15 @@ def create_device(
     advertisement_data: AdvertisementData | None = None,
     *,
     clock: DeviceClock | None = None,
-) -> ChihirosDevice | ChihirosDosingPump | ChihirosMagStirrer | ChihirosHeater | ChihirosCo2Controller:
+) -> (
+    ChihirosDevice
+    | ChihirosDosingPump
+    | ChihirosMagStirrer
+    | ChihirosHeater
+    | ChihirosCo2Controller
+    | ChihirosCoolingFan
+    | ChihirosDoctor
+):
     """Create the selected family driver with an optional local wall clock."""
     if is_known_unsupported_device(ble_device.name):
         raise UnsupportedDeviceError(f"Unsupported Chihiros device: {ble_device.name}")

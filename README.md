@@ -35,6 +35,8 @@ compatibility; see [protocol evidence and limits](docs/protocol.md).
   sun cycle and acclimatization
 - Chihiros heater (`DYHET*`, `DYH1T*`) with target temperature, configured power, overheat-protection and calibration numbers, automatic power adjustment, display-unit and mode selects, and measured-power/temperature/runtime/alarm sensors
 - Chihiros CO2 controller (`DYPCO2*`, sold as CO2 Controller PRO) with up to four daily on/off periods: a switch plus on and off time entities
+- Chihiros cooling fan (`DYNFAN*`, `DYFAN*`), **experimental**: speed or automatic temperature control, start / full-speed / alarm temperatures, eco mode, and the water and room temperature and humidity it reports
+- Chihiros Doctor (`DYNDOC*`, `DYDOC*`), **experimental**: the tank's TDS and volume, from which the Doctor works out its treatment
 - Chihiros magnetic stirrer (`DYMIXR*`) with per-channel stir switches, speed and pre-run numbers, timer schedule programming, and master/slave mirroring of a linked dosing pump
 - [Chihiros LED A2](https://www.chihirosaquaticstudio.com/products/chihiros-a-ii-built-in-bluetooth)
 - Chihiros New C
@@ -607,6 +609,22 @@ service: switch.turn_on
 target:
   entity_id: switch.chihiros_co2_co2
 ```
+
+### Cooling fan and Doctor (experimental)
+
+These two families follow the vendor app's command builders and the
+[chihiros-esphome](https://github.com/BartdeJonge/chihiros-esphome) project's captures, but have not yet
+been tested on a real device through this integration. Both report few of
+their settings back, so Home Assistant keeps the settings it last sent and
+shows those.
+
+- **Cooling fan**: a fan entity with a speed and the presets `Auto` (the fan
+  speeds up between the start and full-speed temperatures) and `Manual` (a
+  fixed speed), numbers for the start, full-speed and alarm temperatures, an
+  eco-mode switch, and sensors for its level, water temperature, room
+  temperature and humidity, asked for every five minutes.
+- **Doctor**: numbers for the tank's TDS (ppm) and volume (litres). A change to
+  either sends both, TDS first, as the device tells them apart by order.
 
 ### Master/slave mirroring (pump → stirrer)
 

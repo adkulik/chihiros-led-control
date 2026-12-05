@@ -10,6 +10,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
+from .accessory_devices import async_create_accessory_data
 from .const import CONF_MASTER_ADDRESS, DOMAIN
 from .container import DosingContainerTracker
 from .coordinator import ChihirosDataUpdateCoordinator, commanded_mode_store
@@ -141,6 +142,8 @@ async def _async_create_other_data(
     client = coordinator.api
     if is_device_kind(client, DeviceKind.CO2_CONTROLLER):
         return Co2ChihirosData(entry.title, client, coordinator)
+    if is_device_kind(client, DeviceKind.FAN) or is_device_kind(client, DeviceKind.DOCTOR):
+        return await async_create_accessory_data(hass, entry.title, client, coordinator)
     if is_device_kind(client, DeviceKind.HEATER):
         store = await async_create_heater_schedule(hass, entry, coordinator.address)
         return HeaterChihirosData(entry.title, client, coordinator, heater_schedule=store)
