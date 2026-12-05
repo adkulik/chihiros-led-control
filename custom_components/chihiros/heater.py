@@ -271,7 +271,7 @@ class ChihirosHeaterOptimisticSwitch(ChihirosHeaterEntity, SwitchEntity, Restore
     being re-sent; otherwise the switch stays unknown until a successful write.
     """
 
-    _attr_assumed_state = True
+    _attr_assumed_state = False  # one on/off toggle in the UI instead of two buttons
     _unique_id_suffix = ""
     _name_suffix = ""
 

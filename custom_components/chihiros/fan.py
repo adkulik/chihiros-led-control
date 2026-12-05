@@ -55,7 +55,7 @@ class ChihirosFanEntity(
 ):
     """Representation of a Chihiros device fan with manual speed and a temperature auto preset."""
 
-    _attr_assumed_state = True
+    _attr_assumed_state = False  # one on/off toggle in the UI instead of two buttons
     _attr_should_poll = False
     _attr_supported_features = (
         FanEntityFeature.SET_SPEED | FanEntityFeature.PRESET_MODE | FanEntityFeature.TURN_ON | FanEntityFeature.TURN_OFF

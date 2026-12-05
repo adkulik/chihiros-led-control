@@ -142,7 +142,7 @@ class ChihirosLightEntity(
 ):
     """Representation of Chihiros device."""
 
-    _attr_assumed_state = True
+    _attr_assumed_state = False  # one on/off toggle in the UI instead of two buttons
     _attr_should_poll = False
     _attr_supported_color_modes = {ColorMode.BRIGHTNESS}
     _attr_color_mode = ColorMode.BRIGHTNESS
@@ -252,7 +252,7 @@ class ChihirosRGBLightEntity(
     per-channel entities are triggered in parallel.
     """
 
-    _attr_assumed_state = True
+    _attr_assumed_state = False  # one on/off toggle in the UI instead of two buttons
     _attr_should_poll = False
     _attr_supported_features = LightEntityFeature.TRANSITION
 

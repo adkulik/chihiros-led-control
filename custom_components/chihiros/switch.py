@@ -90,7 +90,7 @@ class ChihirosVivid3Switch(SwitchEntity, RestoreEntity):
     without being re-sent; otherwise the switch stays unknown until a successful write.
     """
 
-    _attr_assumed_state = True
+    _attr_assumed_state = False  # one on/off toggle in the UI instead of two buttons
     _attr_should_poll = False
     _attr_entity_category = EntityCategory.CONFIG
 

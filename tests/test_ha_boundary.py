@@ -356,7 +356,7 @@ async def test_vivid_switches_restore_only_known_states(ha: HomeAssistant, proxy
     assert await ha.config_entries.async_reload(entry.entry_id)
     await ha.async_block_till_done()
     assert ha.states.is_state(protection, "on")
-    assert ha.states.get(protection).attributes["assumed_state"] is True
+    assert ha.states.get(protection).attributes.get("assumed_state") is not True
     assert ha.states.is_state(indicator, "unknown")
     assert _payloads(ble, 5) == []  # Fan threshold restoration uses a separate command.
 
@@ -385,8 +385,9 @@ async def test_heater_restores_assumed_settings_and_commanded_mode(ha: HomeAssis
     assert await ha.config_entries.async_reload(entry.entry_id)
     await ha.async_block_till_done()
     assert [ha.states.get(entity).state for entity in entities] == ["on", "°F", "unknown", "off"]
-    assert all(ha.states.get(entity).attributes.get("assumed_state") for entity in entities[1:])
-    assert ha.states.get(entities[0]).attributes.get("assumed_state") is not True
+    assert ha.states.get(unit).attributes["assumed_state"] is True
+    switches = (mode, automatic_power, backlight)
+    assert all(ha.states.get(entity).attributes.get("assumed_state") is not True for entity in switches)
     assert [frame[5] for frame in ble.writes] == [4, 9, 4]
 
     power = _entity(ha, entry, "number", "heater_power")
