@@ -1072,6 +1072,34 @@ async def test_doctor_sends_tds_and_volume_in_order(ha: HomeAssistant, proxy: Pe
     assert [frame[0] for frame in ble.writes if frame[5] == 4] == [0xA5]
 
 
+async def test_same_day_rewrite_inhibits_only_after_todays_dose(ha: HomeAssistant, proxy: PeripheralProxy) -> None:
+    """Moving a dose to later today lets it run; only a channel that already dosed today is held back."""
+    dosed = [0, 0]  # tenths of a mL per channel, as the pump reports them
+    ble = ScriptedResponder()
+    ble.expect(165, 4, [5], respond=lambda _frame: [bytes([0x5B, 0x10, 0x0A, 0, 1, 0x22, 0, dosed[0], 0, dosed[1]])])
+    proxy.advertise(PUMP, "DYTDOS-test", ble)
+    entry = await _add_device(ha, PUMP, pump_count=2)
+
+    async def program(at: str) -> int:
+        await _call(
+            ha,
+            DOMAIN,
+            "set_dosing_schedule",
+            entry_id=entry.entry_id,
+            channel=2,
+            mode="single",
+            points=[{"start": at, "ml": 10}],
+            daily_ml=10,
+            active=True,
+        )
+        return [frame for frame in ble.writes if frame[5] == 27][-1][9]  # first?0:1, the inhibit latch
+
+    assert await program("09:00") == 0  # first write today
+    assert await program("12:35") == 0  # moved before it dosed: the dose still runs today
+    dosed[1] = 100
+    assert await program("18:00") == 1  # already dosed today: no second dose
+
+
 def _schedule_payloads(ble: ScriptedResponder) -> list[str]:
     """Return the scene schedule entries: on, off, ramp, weekdays and the first channel level."""
     return [frame[6:13].hex(" ") for frame in ble.writes if frame[0] == 165 and frame[5] == 25]

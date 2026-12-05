@@ -66,13 +66,11 @@ async def async_register_card(hass: HomeAssistant) -> None:
 
 
 def _device_data(hass: HomeAssistant, device_id: str) -> tuple[dr.DeviceEntry, Any] | None:
-    device = dr.async_get(hass).async_get(device_id)
-    if device is None:
-        return None
-    for entry_id in device.config_entries:
-        data = hass.data.get(DOMAIN, {}).get(entry_id)
-        if data is not None:
-            return device, data
+    registry = dr.async_get(hass)
+    for entry_id, data in hass.data.get(DOMAIN, {}).items():
+        for device in dr.async_entries_for_config_entry(registry, entry_id):
+            if device.id == device_id:
+                return device, data
     return None
 
 
