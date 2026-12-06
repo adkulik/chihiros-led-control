@@ -13,7 +13,7 @@ from homeassistant.helpers.typing import ConfigType
 from .accessory_devices import async_create_accessory_data
 from .const import CONF_MASTER_ADDRESS, DOMAIN
 from .container import DosingContainerTracker
-from .coordinator import ChihirosDataUpdateCoordinator, commanded_mode_store
+from .coordinator import HEATER_STATUS_INTERVAL, ChihirosDataUpdateCoordinator, commanded_mode_store
 from .dose_estimate import async_start_dose_counting
 from .dosing import (
     DosingCalibrationTracker,
@@ -93,6 +93,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
         if isinstance(data, DosingChihirosData):
             coordinator.async_start_dosing_refresh()
+        if isinstance(data, HeaterChihirosData):
+            coordinator.async_start_dosing_refresh(HEATER_STATUS_INTERVAL)
         if isinstance(data, StirrerChihirosData) and entry.data.get(CONF_MASTER_ADDRESS):
             set_stirrer_pre_run_entities_enabled(hass, runtime.address, len(data.stirrer_states), enabled=True)
         cleanup.pop_all()
